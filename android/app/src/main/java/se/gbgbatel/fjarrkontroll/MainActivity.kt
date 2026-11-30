@@ -1,14 +1,19 @@
 package se.gbgbatel.fjarrkontroll
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,28 +28,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,39 +60,44 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.TimeoutCancellationException
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private lateinit var ble: BleClient
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        ble = BleClient(applicationContext)
-        setContent { AppTheme { App(ble) } }
+        RemoteLink.init(this)
+        setContent { AppTheme { App() } }
     }
 
-    override fun onDestroy() {
-        ble.close()
-        super.onDestroy()
+    override fun onResume() {
+        super.onResume()
+        RemoteLink.resumeTick++
     }
 }
 
-private val Accent = Color(0xFF0A5CFF)
 private val DeviceBg = Color(0xFF111318)
+private val Ok = Color(0xFF1F9D55)
+private val Bad = Color(0xFFD22B2B)
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val scheme = if (isSystemInDarkTheme())
         darkColorScheme(primary = Color(0xFF5B92FF), background = Color(0xFF0D0F13), surface = Color(0xFF0D0F13))
     else
-        lightColorScheme(primary = Accent, background = Color(0xFFF4F5F7), surface = Color(0xFFF4F5F7))
+        lightColorScheme(primary = Color(0xFF0A5CFF), background = Color(0xFFF4F5F7), surface = Color(0xFFF4F5F7))
     MaterialTheme(colorScheme = scheme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
@@ -95,72 +105,73 @@ fun AppTheme(content: @Composable () -> Unit) {
 
 fun rgb(c: Int) = Color(0xFF000000.toInt() or (c and 0xFFFFFF))
 
-private fun neededPermissions(): Array<String> =
+private fun btPermissions(): Array<String> =
     if (Build.VERSION.SDK_INT >= 31)
         arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-    else
-        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
+data class AppEntry(val label: String, val pkg: String, val icon: ImageBitmap?)
 
 @Composable
-fun App(ble: BleClient) {
+fun App() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val link = RemoteLink
     val buttons = remember { mutableStateListOf(*DEFAULTS.toTypedArray()) }
-    var connected by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Inte ansluten") }
-    var isError by remember { mutableStateOf(false) }
-    var flashIndex by remember { mutableStateOf(-1) }
+    val pkgs = remember { mutableStateListOf<String?>(*Array(5) { link.prefs.pkg(it) }) }
+    var speech by remember { mutableStateOf(link.prefs.speech) }
+    var serviceOn by remember { mutableStateOf(link.prefs.serviceOn) }
+    var pickerFor by remember { mutableStateOf(-1) }
+    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
 
-    DisposableEffect(Unit) {
-        ble.onDisconnected = { connected = false; status = "Anslutningen bröts"; isError = true }
-        onDispose { ble.onDisconnected = null }
+    // Behörigheter (räknas om varje gång appen visas igen)
+    @Suppress("UNUSED_VARIABLE") val tick = link.resumeTick
+    fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
+    val btOk = btPermissions().all { granted(it) }
+    val notifOk = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
+    val listenerOk = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
+    val overlayOk = Settings.canDrawOverlays(ctx)
+    val batteryOk = (ctx.getSystemService(PowerManager::class.java)).isIgnoringBatteryOptimizations(ctx.packageName)
+    val allOk = btOk && notifOk && listenerOk && overlayOk && batteryOk
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        link.resumeTick++
     }
 
-    fun report(msg: String, err: Boolean = false) { status = msg; isError = err }
-
-    fun errorText(e: Throwable) = when (e) {
-        is TimeoutCancellationException -> "Fjärrkontrollen svarar inte. Är den på och nära?"
-        else -> e.message ?: "Okänt fel"
-    }
-
-    fun connect() = scope.launch {
-        if (!ble.isEnabled) { report("Slå på Bluetooth först.", true); return@launch }
-        busy = true
-        try {
-            report("Söker fjärrkontrollen…")
-            val candidates = ble.bondedRemotes().ifEmpty { listOfNotNull(ble.scan()) }
-            if (candidates.isEmpty()) throw java.io.IOException("Hittade ingen ESP32. Är den på och parkopplad?")
-            var lastError: Throwable? = null
-            var ok = false
-            for (dev in candidates) {
-                report("Ansluter till ${dev.name ?: "ESP32"}…")
-                try { ble.connect(dev); ok = true; break } catch (e: Throwable) { lastError = e }
-            }
-            if (!ok) throw lastError ?: java.io.IOException("Kunde inte ansluta")
-            parseConfig(ble.read()).forEachIndexed { i, b -> if (b != null && i < 5) buttons[i] = b }
-            connected = true
-            report("Ansluten. Knapparna är inlästa.")
-        } catch (e: Throwable) {
-            ble.close(); connected = false
-            report(errorText(e), true)
+    fun openSettings(action: String, withPackage: Boolean) {
+        val i = Intent(action)
+        if (withPackage) i.data = Uri.parse("package:${ctx.packageName}")
+        try { ctx.startActivity(i) } catch (_: Exception) {
+            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
         }
-        busy = false
     }
 
-    fun send(cmd: String, ok: String) = scope.launch {
-        try { ble.write(cmd); report(ok) } catch (e: Throwable) { report("Fel: ${errorText(e)}", true) }
-    }
-
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        if (res.values.all { it }) connect() else report("Appen behöver Bluetooth-behörighet för att hitta kontrollen.", true)
-    }
-
-    fun onConnectClick() {
-        val missing = neededPermissions().filter {
-            ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            val pm = ctx.packageManager
+            val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(q, 0)
+                .map { ri ->
+                    val icon = runCatching { ri.loadIcon(pm).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+                    AppEntry(ri.loadLabel(pm).toString(), ri.activityInfo.packageName, icon)
+                }
+                .filter { it.pkg != ctx.packageName }
+                .distinctBy { it.pkg }
+                .sortedBy { it.label.lowercase() }
         }
-        if (missing.isEmpty()) connect() else permLauncher.launch(missing.toTypedArray())
+    }
+
+    LaunchedEffect(link.connected) {
+        if (link.connected) {
+            try {
+                parseConfig(link.ble.read()).forEachIndexed { i, b -> if (b != null && i < 5) buttons[i] = b }
+            } catch (e: Throwable) { link.report("Kunde inte läsa knapparna: ${e.message}", true) }
+        }
+    }
+
+    fun saveButton(i: Int) = scope.launch {
+        try { link.ble.write("SET ${i + 1};${buttons[i].toLine()}"); link.report("Knapp ${i + 1} sparad.") }
+        catch (e: Throwable) { link.report("Kunde inte spara: ${e.message}", true) }
     }
 
     LazyColumn(
@@ -169,111 +180,151 @@ fun App(ble: BleClient) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Fjärrkontrollens knappar", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp)
+            Text("Fjärrkontroll", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
             Text(
-                "Välj namn, färg och genväg för de fem snabbvalsknapparna. Allt sparas i ESP32:an.",
+                "Varje knapp öppnar en app och startar uppspelningen. Play/paus och nästa styr alltid den app som valdes senast.",
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
             )
         }
-        item { DevicePreview(buttons, connected, flashIndex) }
+
+        // ---- Status och huvudbrytare ----
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { onConnectClick() }, enabled = !busy, modifier = Modifier.weight(1f).height(50.dp)) {
-                    Text(if (connected) "Läs in igen" else if (busy) "Ansluter…" else "Anslut")
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(12.dp).clip(CircleShape).background(if (link.connected) Ok else Color(0xFFF0A01E)))
+                        Text(
+                            if (link.connected) "  Ansluten till fjärrkontrollen" else "  Inte ansluten",
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text(link.status, fontSize = 14.sp,
+                        color = if (link.statusIsError) Bad else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                    SwitchRow("Fjärrkontrollen aktiv", serviceOn, enabled = btOk) {
+                        serviceOn = it
+                        if (it) link.startService(ctx) else link.stopService(ctx)
+                    }
+                    SwitchRow("Läs upp app och titel", speech) { speech = it; link.prefs.speech = it }
                 }
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            try {
-                                for (i in 0 until 5) ble.write("SET ${i + 1};${buttons[i].toLine()}")
-                                report("Alla fem knappar sparade.")
-                            } catch (e: Throwable) { report("Fel: ${errorText(e)}", true) }
-                        }
-                    },
-                    enabled = connected && !busy, modifier = Modifier.weight(1f).height(50.dp)
-                ) { Text("Spara alla") }
             }
-            Text(
-                status, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp),
-                color = if (isError) Color(0xFFD22B2B) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-            )
         }
+
+        // ---- Engångsinställning ----
+        if (!allOk) item {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Inställning (görs en gång)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    CheckRow("Bluetooth", btOk) { permLauncher.launch(btPermissions()) }
+                    if (Build.VERSION.SDK_INT >= 33)
+                        CheckRow("Notiser", notifOk) { permLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
+                    CheckRow("Åtkomst till aviseringar (styra uppspelning)", listenerOk) {
+                        openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS, false)
+                    }
+                    CheckRow("Visa över andra appar (öppna appar)", overlayOk) {
+                        openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true)
+                    }
+                    CheckRow("Batteri: obegränsad", batteryOk) {
+                        openSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, true)
+                    }
+                    Text(
+                        "Är \"Åtkomst till aviseringar\" gråmarkerad? Gå till Inställningar → Appar → Fjärrkontroll → ⋮ (uppe till höger) → Tillåt begränsade inställningar, och försök igen.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    )
+                }
+            }
+        }
+
+        item { DevicePreview(buttons) }
+
         items(5) { i ->
             ButtonCard(
                 index = i,
                 b = buttons[i],
-                enabled = connected,
+                appLabel = pkgs[i]?.let { p -> apps.firstOrNull { it.pkg == p }?.label ?: p },
+                connected = link.connected,
                 onChange = { buttons[i] = it },
-                onTest = {
-                    flashIndex = i
-                    send("TEST ${i + 1}", "Knapp ${i + 1} skickad till telefonen.")
-                    scope.launch { kotlinx.coroutines.delay(300); flashIndex = -1 }
-                },
-                onSave = { send("SET ${i + 1};${buttons[i].toLine()}", "Knapp ${i + 1} sparad.") }
+                onPickApp = { pickerFor = i },
+                onTest = { scope.launch { link.actions.selectButton(i) } },
+                onSave = { saveButton(i) }
             )
         }
+
         item {
-            OutlinedButton(
+            Button(
                 onClick = {
                     scope.launch {
                         try {
-                            ble.write("RESET")
-                            DEFAULTS.forEachIndexed { i, b -> buttons[i] = b }
-                            report("Standardknapparna är återställda.")
-                        } catch (e: Throwable) { report("Fel: ${errorText(e)}", true) }
+                            for (i in 0 until 5) link.ble.write("SET ${i + 1};${buttons[i].toLine()}")
+                            link.report("Alla knappar sparade på fjärrkontrollen.")
+                        } catch (e: Throwable) { link.report("Kunde inte spara: ${e.message}", true) }
                     }
                 },
-                enabled = connected, modifier = Modifier.fillMaxWidth().height(48.dp)
-            ) { Text("Återställ standardknappar") }
-            Spacer(Modifier.height(10.dp))
+                enabled = link.connected, modifier = Modifier.fillMaxWidth().height(50.dp)
+            ) { Text("Spara namn och färger på fjärrkontrollen") }
+            Spacer(Modifier.height(8.dp))
             Text(
-                "Cmd-genvägarna är Androids/Samsungs inbyggda (Cmd+P öppnar standardappen för musik) och kan variera mellan telefoner. F6–F10 används med appen Key Mapper.",
+                "Valet av app sparas direkt i telefonen. Namn och färger visas på fjärrkontrollens skärm.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
+        }
+    }
+
+    if (pickerFor >= 0) {
+        AppPicker(apps, onDismiss = { pickerFor = -1 }) { entry ->
+            val i = pickerFor
+            pkgs[i] = entry.pkg
+            link.prefs.setPkg(i, entry.pkg)
+            buttons[i] = buttons[i].copy(label = cleanLabel(entry.label))
+            pickerFor = -1
+            if (link.connected) saveButton(i)
         }
     }
 }
 
 @Composable
-fun DevicePreview(buttons: List<QuickButton>, connected: Boolean, flashIndex: Int) {
+fun SwitchRow(text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(text, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+@Composable
+fun CheckRow(text: String, ok: Boolean, onFix: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(if (ok) "✓" else "✗", color = if (ok) Ok else Bad, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+            modifier = Modifier.padding(end = 10.dp))
+        Text(text, modifier = Modifier.weight(1f), fontSize = 15.sp)
+        if (!ok) TextButton(onClick = onFix) { Text("Fixa") }
+    }
+}
+
+@Composable
+fun DevicePreview(buttons: List<QuickButton>) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(DeviceBg).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Fjarrkontroll", color = Color(0xFFCFD3DA), fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Box(Modifier.size(9.dp).clip(CircleShape).background(if (connected) Color(0xFF3DDC84) else Color(0xFFF0A01E)))
-            Text(
-                if (connected) "  Ansluten" else "  Inte ansluten",
-                color = Color(0xFFCFD3DA), fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-            )
-        }
-        buttons.forEachIndexed { i, b ->
-            val c = rgb(b.color)
+        buttons.forEach { b ->
             Box(
-                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (i == flashIndex) c.copy(alpha = 0.5f) else c),
+                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp)).background(rgb(b.color)),
                 contentAlignment = Alignment.Center
             ) { Text(b.label, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ButtonCard(
     index: Int,
     b: QuickButton,
-    enabled: Boolean,
+    appLabel: String?,
+    connected: Boolean,
     onChange: (QuickButton) -> Unit,
+    onPickApp: () -> Unit,
     onTest: () -> Unit,
     onSave: () -> Unit,
 ) {
-    val presetIdx = PRESETS.indexOfFirst { it.mod == b.mod && it.key == b.key }
-    var custom by remember(index) { mutableStateOf(presetIdx < 0) }
-    var presetOpen by remember { mutableStateOf(false) }
-    var keyOpen by remember { mutableStateOf(false) }
-
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -284,10 +335,15 @@ fun ButtonCard(
                 OutlinedTextField(
                     value = b.label,
                     onValueChange = { onChange(b.copy(label = cleanLabel(it))) },
-                    label = { Text("Namn") },
+                    label = { Text("Namn på skärmen") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            OutlinedButton(onClick = onPickApp, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                Text("App: ${appLabel ?: "ingen vald"}", modifier = Modifier.weight(1f))
+                Text("▾")
             }
 
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -301,51 +357,42 @@ fun ButtonCard(
                 }
             }
 
-            Box {
-                OutlinedButton(onClick = { presetOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        if (custom || presetIdx < 0) "Genväg: ${comboName(b.mod, b.key)}" else "Genväg: ${PRESETS[presetIdx].name}",
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text("▾")
-                }
-                DropdownMenu(expanded = presetOpen, onDismissRequest = { presetOpen = false }) {
-                    PRESETS.forEach { p ->
-                        DropdownMenuItem(text = { Text(p.name) }, onClick = {
-                            presetOpen = false; custom = false
-                            onChange(b.copy(mod = p.mod, key = p.key))
-                        })
-                    }
-                    DropdownMenuItem(text = { Text("Egen kombination…") }, onClick = { presetOpen = false; custom = true })
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onTest, enabled = appLabel != null, modifier = Modifier.weight(1f).height(46.dp)) { Text("Testa") }
+                Button(onClick = onSave, enabled = connected, modifier = Modifier.weight(1f).height(46.dp)) { Text("Spara") }
             }
+        }
+    }
+}
 
-            if (custom) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MODS.forEach { (name, bit) ->
-                        FilterChip(
-                            selected = (b.mod and bit) != 0,
-                            onClick = { onChange(b.copy(mod = b.mod xor bit)) },
-                            label = { Text(name) }
-                        )
-                    }
-                }
-                Box {
-                    OutlinedButton(onClick = { keyOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Tangent: ${keyName(b.key)}", modifier = Modifier.weight(1f))
-                        Text("▾")
-                    }
-                    DropdownMenu(expanded = keyOpen, onDismissRequest = { keyOpen = false }) {
-                        KEYS.forEach { (name, code) ->
-                            DropdownMenuItem(text = { Text(name) }, onClick = { keyOpen = false; onChange(b.copy(key = code)) })
+@Composable
+fun AppPicker(apps: List<AppEntry>, onDismiss: () -> Unit, onPick: (AppEntry) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Välj app", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    label = { Text("Sök") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                val shown = apps.filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }
+                if (apps.isEmpty()) Text("Läser in appar…")
+                LazyColumn(Modifier.weight(1f, fill = false)) {
+                    items(shown, key = { it.pkg }) { a ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onPick(a) }.padding(vertical = 4.dp)
+                        ) {
+                            if (a.icon != null) Image(a.icon, contentDescription = null, modifier = Modifier.size(36.dp))
+                            else Spacer(Modifier.size(36.dp))
+                            Text(a.label, fontSize = 17.sp, modifier = Modifier.padding(start = 12.dp))
                         }
                     }
                 }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onTest, enabled = enabled, modifier = Modifier.weight(1f).height(46.dp)) { Text("Testa") }
-                Button(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f).height(46.dp)) { Text("Spara") }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Avbryt") }
             }
         }
     }

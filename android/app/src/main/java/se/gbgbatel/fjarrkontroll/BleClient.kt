@@ -33,6 +33,8 @@ class BleClient(private val ctx: Context) {
     companion object {
         val SVC: UUID = UUID.fromString("6e7f0001-8a4b-4d2c-9a1e-2b3c4d5e6f70")
         val CHR: UUID = UUID.fromString("6e7f0002-8a4b-4d2c-9a1e-2b3c4d5e6f70")
+        val EVT: UUID = UUID.fromString("6e7f0003-8a4b-4d2c-9a1e-2b3c4d5e6f70")
+        val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         const val NAME_PREFIX = "ESP32"
         const val EXACT_NAME = "ESP32 Fjärrkontroll"
     }
@@ -49,6 +51,11 @@ class BleClient(private val ctx: Context) {
 
     /** Anropas på huvudtråden när anslutningen bryts. */
     var onDisconnected: (() -> Unit)? = null
+
+    /** Anropas på huvudtråden när ESP32:an skickar en knapphändelse ("B1", "PLAY" ...). */
+    var onEvent: ((String) -> Unit)? = null
+
+    val isConnected: Boolean get() = chr != null
 
     val isEnabled: Boolean get() = adapter?.isEnabled == true
 
@@ -97,6 +104,48 @@ class BleClient(private val ctx: Context) {
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS) resume(true) else fail("Skrivning misslyckades ($status)")
         }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: android.bluetooth.BluetoothGattDescriptor, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) resume(true) else fail("Kunde inte slå på händelser ($status)")
+        }
+
+        @Deprecated("Används på Android 12 och äldre")
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT < 33) {
+                @Suppress("DEPRECATION")
+                handleChanged(c.uuid, c.value ?: return)
+            }
+        }
+
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+            handleChanged(c.uuid, value)
+        }
+    }
+
+    private fun handleChanged(uuid: UUID, value: ByteArray) {
+        if (uuid == EVT) {
+            val text = String(value, Charsets.UTF_8).trim()
+            main.post { onEvent?.invoke(text) }
+        }
+    }
+
+    /** Prenumererar på knapphändelser (kräver firmware v4). */
+    suspend fun enableEvents() = mutex.withLock {
+        val g = gatt ?: throw IOException("Inte ansluten")
+        val c = g.getService(SVC)?.getCharacteristic(EVT)
+            ?: throw IOException("Firmware v4 krävs för att appen ska ta emot knapptryck")
+        g.setCharacteristicNotification(c, true)
+        val d = c.getDescriptor(CCCD) ?: throw IOException("Händelser saknas i firmware")
+        val on = android.bluetooth.BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        op {
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeDescriptor(d, on) == BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                run { d.value = on; g.writeDescriptor(d) }
+            }
+        }
+        Unit
     }
 
     private suspend fun op(timeoutMs: Long = 10_000, start: () -> Boolean): Any? =

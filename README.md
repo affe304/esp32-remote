@@ -20,10 +20,17 @@ Varje ändring i `android/` bygger en ny APK automatiskt via GitHub Actions.
 Flasha `firmware/fjarrkontroll_merged_0x0.bin` till adress `0x0`,
 t.ex. med https://espressif.github.io/esptool-js/
 
+## Så fungerar det (firmware v4 + app v3)
+- Appen kör en bakgrundstjänst som håller Bluetooth-anslutningen och startar efter omstart.
+- Snabbvalsknapp: pausar det som spelar, öppnar vald app, startar uppspelningen och läser upp app och titel.
+- Play/paus, nästa, föregående: styr den app som valdes senast. Volym går direkt till telefonen.
+- Är appen inte igång fungerar ESP:n som vanligt tangentbord (genvägar och medieknappar).
+
 ## Bluetooth-protokoll
 Tjänst `6e7f0001-8a4b-4d2c-9a1e-2b3c4d5e6f70`, karakteristik `6e7f0002-…`
 - Läs: fem rader `namn;RRGGBB;modifierare;tangent(hex)`
 - Skriv: `SET n;namn;RRGGBB;mod;tangent`, `TEST n`, `RESET`
+- Händelser (notify, `6e7f0003-…`): `B1`–`B5`, `PLAY`, `NEXT`, `PREV`
 
 Signeringsnyckeln (`android/app/release.jks`) ligger i repot för att nya versioner ska kunna
 installeras ovanpå gamla. Den är bara till för privat bruk.

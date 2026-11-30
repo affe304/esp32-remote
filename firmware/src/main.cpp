@@ -56,6 +56,7 @@ void cfgServiceSetup(NimBLEServer* server);
 // Bluetooth-tjänst för inställningar (webbappen pratar med denna)
 #define CFG_SERVICE_UUID "6e7f0001-8a4b-4d2c-9a1e-2b3c4d5e6f70"
 #define CFG_CHAR_UUID    "6e7f0002-8a4b-4d2c-9a1e-2b3c4d5e6f70"
+#define EVT_CHAR_UUID    "6e7f0003-8a4b-4d2c-9a1e-2b3c4d5e6f70"   // knapphändelser till appen
 
 struct QuickButton {
   char label[17];      // bara A–Z, siffror och vanliga tecken (inte åäö)
@@ -350,12 +351,37 @@ class CfgCB : public NimBLECharacteristicCallbacks {
   }
 };
 
+NimBLECharacteristic* evtChar = nullptr;
+
 void cfgServiceSetup(NimBLEServer* server) {
   NimBLEService* svc = server->createService(CFG_SERVICE_UUID);
   NimBLECharacteristic* ch = svc->createCharacteristic(
       CFG_CHAR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE);
   ch->setCallbacks(new CfgCB());
+  evtChar = svc->createCharacteristic(EVT_CHAR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  evtChar->setValue(std::string("-"));
   svc->start();
+}
+
+// Skickar en händelse till Android-appen om den lyssnar. Returnerar false annars,
+// så att knappen i stället fungerar som tangentbord (reservläge utan app).
+bool sendEvent(const char* evt) {
+  if (!evtChar || evtChar->getSubscribedCount() == 0) return false;
+  evtChar->setValue(std::string(evt));
+  evtChar->notify();
+  return true;
+}
+
+void pressQuick(int i) {
+  char evt[8];
+  snprintf(evt, sizeof(evt), "B%d", i + 1);
+  if (!sendEvent(evt)) sendKey(quickButtons[i].modifier, quickButtons[i].keycode);
+}
+
+void pressMedia(int i) {
+  static const char* evts[5] = {"PREV", "PLAY", "NEXT", nullptr, nullptr};  // volym går alltid direkt
+  if (evts[i] && sendEvent(evts[i])) return;
+  sendMedia(mediaUsage[i]);
 }
 
 // ---------- Rita ----------
@@ -537,12 +563,12 @@ void loop() {
         if (hit(quickRects[i], tx, ty)) {
           activeQuick = i;
           drawQuick(i, true);
-          sendKey(quickButtons[i].modifier, quickButtons[i].keycode);
+          pressQuick(i);
         }
         if (hit(mediaRects[i], tx, ty)) {
           activeMedia = i;
           drawMedia(i, true);
-          sendMedia(mediaUsage[i]);
+          pressMedia(i);
         }
       }
     }
@@ -560,7 +586,7 @@ void loop() {
     bool pressed = digitalRead(physicalPins[i]) == LOW;
     if (pressed && !physPrev[i]) {
       wake();
-      sendKey(quickButtons[i].modifier, quickButtons[i].keycode);
+      pressQuick(i);
       if (screenOn) drawQuick(i, true);
     } else if (!pressed && physPrev[i]) {
       if (screenOn) drawQuick(i, false);
