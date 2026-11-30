@@ -46,6 +46,7 @@ object RemoteLink {
     var status by mutableStateOf("Inte ansluten")
     var statusIsError by mutableStateOf(false)
     var resumeTick by mutableStateOf(0)
+    var battery by mutableStateOf(-1)
 
     fun init(ctx: Context) {
         if (::ble.isInitialized) return
@@ -53,7 +54,7 @@ object RemoteLink {
         ble = BleClient(app)
         prefs = AppPrefs(app)
         actions = MediaActions(app, prefs)
-        ble.onDisconnected = { connected = false; report("Anslutningen bröts – försöker igen…", true) }
+        ble.onDisconnected = { connected = false; report("Fjärrkontrollen sover eller är utom räckhåll – ansluter när en knapp trycks.") }
         ble.onEvent = { evt -> scope.launch { actions.handle(evt) } }
     }
 
@@ -66,7 +67,7 @@ object RemoteLink {
         if (candidates.isEmpty()) { report("Hittade ingen ESP32. Är den på och parkopplad?", true); return false }
         var last: Throwable? = null
         for (dev in candidates) {
-            report("Ansluter till ${dev.name ?: "ESP32"}…")
+            if (!connected) report("Väntar på ${dev.name ?: "fjärrkontrollen"} (tryck på en knapp för att väcka den)…")
             try {
                 ble.connect(dev)
                 try { ble.enableEvents() } catch (e: Throwable) { last = e }
@@ -75,7 +76,9 @@ object RemoteLink {
                 return true
             } catch (e: Throwable) { last = e }
         }
-        report(last?.message ?: "Kunde inte ansluta", true)
+        if (last is kotlinx.coroutines.TimeoutCancellationException || last?.message?.contains("bröts") == true)
+            report("Fjärrkontrollen sover eller är utom räckhåll – ansluter när en knapp trycks.")
+        else report(last?.message ?: "Kunde inte ansluta", true)
         return false
     }
 

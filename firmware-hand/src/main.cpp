@@ -1,0 +1,395 @@
+/*
+ * Handkontroll för Android – Seeed XIAO ESP32-S3 (utan skärm)
+ * -----------------------------------------------------------
+ * 8 knappar: 5 appknappar, play/paus, volym ner, volym upp.
+ * - Är Fjärrkontroll-appen ansluten skickas knapptrycken till den (B1–B5, PLAY),
+ *   annars fungerar kontrollen som Bluetooth-tangentbord (reservläge).
+ * - Volym går alltid direkt som mediatangent. Håll inne för att upprepa.
+ * - Sover efter SLEEP_AFTER_MS utan tryck. Valfri knapp väcker, och det trycket utförs.
+ * - Kort vibration + pip vid tryck, två vibrationer när den har anslutit.
+ * - Skickar batterinivå till appen ("BAT 57"), varnar med pip vid lågt batteri.
+ *
+ * Koppling (alla knappar mellan stift och GND, interna pull-up används):
+ *   D0 GPIO1 Knapp 1      D5 GPIO6 Play/paus
+ *   D1 GPIO2 Knapp 2      D8 GPIO7 Volym ner
+ *   D2 GPIO3 Knapp 3      D9 GPIO8 Volym upp
+ *   D3 GPIO4 Knapp 4      D10 GPIO9 Batterimätning (BAT+ -220k- D10 -220k- GND)
+ *   D4 GPIO5 Knapp 5      D6 GPIO43 Vibration (gate på N-MOSFET)
+ *                         D7 GPIO44 Piezosummer (via 100 ohm)
+ */
+
+#include <Arduino.h>
+#include <NimBLEDevice.h>
+#include <NimBLEHIDDevice.h>
+#include <Preferences.h>
+#include <driver/rtc_io.h>
+#include <esp_sleep.h>
+#include <mutex>
+#include <vector>
+
+// ======================= INSTÄLLNINGAR =======================
+#define DEVICE_NAME      "ESP32 Fjärrkontroll"
+#define SLEEP_AFTER_MS   (10UL * 60UL * 1000UL)  // sov efter 10 min utan tryck
+#define APP_WAIT_MS      7000UL                  // väntetid på appen efter väckning
+#define LOW_BATTERY_PCT  15
+#define VIBRATE          1                       // 0 = av
+#define BEEP             1                       // 0 = av
+
+enum BtnId { BTN1, BTN2, BTN3, BTN4, BTN5, BPLAY, BVOLDN, BVOLUP, NUM_BTN };
+const uint8_t BTN_PIN[NUM_BTN] = {1, 2, 3, 4, 5, 6, 7, 8};
+#define PIN_BATT   9
+#define PIN_VIB    43
+#define PIN_BUZZ   44
+
+#define CFG_SERVICE_UUID "6e7f0001-8a4b-4d2c-9a1e-2b3c4d5e6f70"
+#define CFG_CHAR_UUID    "6e7f0002-8a4b-4d2c-9a1e-2b3c4d5e6f70"
+#define EVT_CHAR_UUID    "6e7f0003-8a4b-4d2c-9a1e-2b3c4d5e6f70"
+
+// Reservgenvägar när appen inte är igång (HID-tangent + modifierare)
+#define MOD_CMD 0x08
+struct QuickButton { char label[17]; uint8_t r, g, b; uint8_t modifier; uint8_t keycode; };
+const QuickButton defaultButtons[5] = {
+  {"Storytel", 255, 85, 40, 0, 0x3F},
+  {"Spotify", 30, 185, 84, MOD_CMD, 0x13},
+  {"Knapp 3", 50, 110, 220, 0, 0x41},
+  {"Knapp 4", 150, 80, 210, 0, 0x42},
+  {"Knapp 5", 20, 160, 160, 0, 0x43},
+};
+QuickButton quickButtons[5];
+
+const uint16_t USAGE_PLAY = 0x00CD, USAGE_VOLUP = 0x00E9, USAGE_VOLDN = 0x00EA;
+// =============================================================
+
+// ---------- Återkoppling ----------
+void vibrate(uint16_t ms) {
+#if VIBRATE
+  digitalWrite(PIN_VIB, HIGH); delay(ms); digitalWrite(PIN_VIB, LOW);
+#endif
+}
+void beep(uint16_t freq, uint16_t ms) {
+#if BEEP
+  tone(PIN_BUZZ, freq, ms); delay(ms);
+#endif
+}
+void feedbackPress()     { vibrate(35); }
+void feedbackConnected() { beep(1800, 60); vibrate(80); delay(80); beep(2400, 60); vibrate(80); }
+void feedbackLowBatt()   { beep(900, 150); delay(100); beep(700, 250); }
+
+// ---------- Batteri ----------
+int batteryPercent() {
+  uint32_t mv = 0;
+  for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(PIN_BATT);
+  mv = mv / 8 * 2;                       // spänningsdelare 1:2
+  int pct = (int)((int32_t)mv - 3300) * 100 / (4150 - 3300);
+  return constrain(pct, 0, 100);
+}
+
+// ---------- BLE HID ----------
+static const uint8_t reportMap[] = {
+  0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,
+  0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
+  0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+  0x95, 0x01, 0x75, 0x08, 0x81, 0x01,
+  0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x73,
+  0x05, 0x07, 0x19, 0x00, 0x29, 0x73, 0x81, 0x00,
+  0xC0,
+  0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x02,
+  0x15, 0x00, 0x26, 0xFF, 0x03, 0x19, 0x00, 0x2A, 0xFF, 0x03,
+  0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
+  0xC0
+};
+
+NimBLEHIDDevice* hid = nullptr;
+NimBLECharacteristic* kbInput = nullptr;
+NimBLECharacteristic* mediaInput = nullptr;
+NimBLECharacteristic* evtChar = nullptr;
+volatile int connCount = 0;
+volatile bool justConnected = false;
+
+class ServerCB : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* s) override {
+    connCount++;
+    justConnected = true;
+    NimBLEDevice::startAdvertising();
+  }
+  void onDisconnect(NimBLEServer* s) override {
+    if (connCount > 0) connCount--;
+    NimBLEDevice::startAdvertising();
+  }
+};
+
+void sendKey(uint8_t modifier, uint8_t keycode) {
+  if (connCount == 0) return;
+  uint8_t rep[8] = {modifier, 0, 0, 0, 0, 0, 0, 0};
+  if (modifier) { kbInput->setValue(rep, 8); kbInput->notify(); delay(20); }
+  rep[2] = keycode;
+  kbInput->setValue(rep, 8); kbInput->notify(); delay(40);
+  memset(rep, 0, 8);
+  kbInput->setValue(rep, 8); kbInput->notify();
+}
+
+void sendMedia(uint16_t usage) {
+  if (connCount == 0) return;
+  uint8_t rep[2] = {(uint8_t)(usage & 0xFF), (uint8_t)(usage >> 8)};
+  mediaInput->setValue(rep, 2); mediaInput->notify(); delay(30);
+  rep[0] = rep[1] = 0;
+  mediaInput->setValue(rep, 2); mediaInput->notify();
+}
+
+bool appListening() { return evtChar && evtChar->getSubscribedCount() > 0; }
+
+bool sendEvent(const char* evt) {
+  if (!appListening()) return false;
+  evtChar->setValue(std::string(evt));
+  evtChar->notify();
+  return true;
+}
+
+// ---------- Inställningar (samma protokoll som skärmversionen) ----------
+Preferences prefs;
+std::mutex cfgMutex;
+std::vector<std::string> pendingCmds;
+
+std::string serializeConfig() {
+  std::string out;
+  char buf[48];
+  for (int i = 0; i < 5; i++) {
+    const QuickButton& b = quickButtons[i];
+    snprintf(buf, sizeof(buf), "%s;%02X%02X%02X;%u;%02X", b.label, b.r, b.g, b.b, b.modifier, b.keycode);
+    out += buf;
+    if (i < 4) out += "\n";
+  }
+  return out;
+}
+
+bool parseButton(const String& line, QuickButton& out) {
+  int p1 = line.indexOf(';'), p2 = line.indexOf(';', p1 + 1), p3 = line.indexOf(';', p2 + 1);
+  if (p1 < 0 || p2 < 0 || p3 < 0) return false;
+  String hex = line.substring(p1 + 1, p2);
+  long mod = line.substring(p2 + 1, p3).toInt();
+  long key = strtol(line.substring(p3 + 1).c_str(), nullptr, 16);
+  if (hex.length() != 6 || mod < 0 || mod > 255 || key <= 0 || key > 0xFF) return false;
+  long rgb = strtol(hex.c_str(), nullptr, 16);
+  QuickButton b;
+  memset(&b, 0, sizeof(b));
+  strncpy(b.label, line.substring(0, p1).c_str(), sizeof(b.label) - 1);
+  b.r = (rgb >> 16) & 0xFF; b.g = (rgb >> 8) & 0xFF; b.b = rgb & 0xFF;
+  b.modifier = (uint8_t)mod; b.keycode = (uint8_t)key;
+  out = b;
+  return true;
+}
+
+void saveConfig() { prefs.putString("cfg", serializeConfig().c_str()); }
+
+void loadConfig() {
+  memcpy(quickButtons, defaultButtons, sizeof(quickButtons));
+  prefs.begin("remote", false);
+  String cfg = prefs.getString("cfg", "");
+  int start = 0;
+  for (int i = 0; i < 5 && start < (int)cfg.length(); i++) {
+    int nl = cfg.indexOf('\n', start);
+    if (nl < 0) nl = cfg.length();
+    QuickButton b;
+    if (parseButton(cfg.substring(start, nl), b)) quickButtons[i] = b;
+    start = nl + 1;
+  }
+}
+
+class CfgCB : public NimBLECharacteristicCallbacks {
+  void onRead(NimBLECharacteristic* c) override {
+    std::lock_guard<std::mutex> lock(cfgMutex);
+    c->setValue(serializeConfig());
+  }
+  void onWrite(NimBLECharacteristic* c) override {
+    std::lock_guard<std::mutex> lock(cfgMutex);
+    pendingCmds.push_back(c->getValue());
+  }
+};
+
+void bleSetup() {
+  NimBLEDevice::init(DEVICE_NAME);
+  NimBLEDevice::setPower(ESP_PWR_LVL_P9);
+  NimBLEDevice::setSecurityAuth(true, false, true);
+  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+
+  NimBLEServer* server = NimBLEDevice::createServer();
+  server->setCallbacks(new ServerCB());
+
+  hid = new NimBLEHIDDevice(server);
+  kbInput = hid->inputReport(1);
+  mediaInput = hid->inputReport(2);
+  hid->manufacturer()->setValue(std::string("gbgbatel"));
+  hid->pnp(0x02, 0xE502, 0xA111, 0x0210);
+  hid->hidInfo(0x00, 0x01);
+  hid->reportMap((uint8_t*)reportMap, sizeof(reportMap));
+  hid->startServices();
+  hid->setBatteryLevel(batteryPercent());
+
+  NimBLEService* svc = server->createService(CFG_SERVICE_UUID);
+  NimBLECharacteristic* cfg = svc->createCharacteristic(CFG_CHAR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE);
+  cfg->setCallbacks(new CfgCB());
+  evtChar = svc->createCharacteristic(EVT_CHAR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  evtChar->setValue(std::string("-"));
+  svc->start();
+
+  NimBLEAdvertising* adv = server->getAdvertising();
+  adv->setAppearance(0x03C1);
+  adv->addServiceUUID(hid->hidService()->getUUID());
+  adv->setScanResponse(true);
+  adv->start();
+}
+
+// ---------- Knapptryck ----------
+void doPress(int id) {
+  if (id <= BTN5) {
+    char evt[4];
+    snprintf(evt, sizeof(evt), "B%d", id + 1);
+    if (!sendEvent(evt)) sendKey(quickButtons[id].modifier, quickButtons[id].keycode);
+  } else if (id == BPLAY) {
+    if (!sendEvent("PLAY")) sendMedia(USAGE_PLAY);
+  } else if (id == BVOLDN) {
+    sendMedia(USAGE_VOLDN);
+  } else if (id == BVOLUP) {
+    sendMedia(USAGE_VOLUP);
+  }
+}
+
+void processCommands() {
+  std::vector<std::string> cmds;
+  { std::lock_guard<std::mutex> lock(cfgMutex); cmds.swap(pendingCmds); }
+  for (auto& raw : cmds) {
+    String cmd(raw.c_str());
+    cmd.trim();
+    if (cmd.startsWith("SET ")) {
+      int n = cmd.substring(4, 5).toInt() - 1;
+      QuickButton b;
+      if (n >= 0 && n < 5 && cmd.charAt(5) == ';' && parseButton(cmd.substring(6), b)) {
+        { std::lock_guard<std::mutex> lock(cfgMutex); quickButtons[n] = b; }
+        saveConfig();
+      }
+    } else if (cmd.startsWith("TEST ")) {
+      int n = cmd.substring(5).toInt() - 1;
+      if (n >= 0 && n < 5) { feedbackPress(); sendKey(quickButtons[n].modifier, quickButtons[n].keycode); }
+    } else if (cmd == "RESET") {
+      { std::lock_guard<std::mutex> lock(cfgMutex); memcpy(quickButtons, defaultButtons, sizeof(quickButtons)); }
+      saveConfig();
+    }
+  }
+}
+
+// ---------- Sömn ----------
+void goToSleep() {
+  beep(1200, 40); delay(40); beep(800, 60);
+  uint64_t mask = 0;
+  for (int i = 0; i < NUM_BTN; i++) {
+    gpio_num_t g = (gpio_num_t)BTN_PIN[i];
+    mask |= (1ULL << BTN_PIN[i]);
+    rtc_gpio_init(g);
+    rtc_gpio_set_direction(g, RTC_GPIO_MODE_INPUT_ONLY);
+    rtc_gpio_pullup_en(g);
+    rtc_gpio_pulldown_dis(g);
+  }
+  esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+  esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+  esp_deep_sleep_start();
+}
+
+// ---------- Setup / loop ----------
+bool pressed[NUM_BTN];
+uint32_t pressedAt[NUM_BTN];
+uint32_t lastRepeat[NUM_BTN];
+uint32_t lastActivity = 0;
+int pendingWake = -1;       // knapp som väckte kontrollen
+uint32_t wakeAt = 0;
+bool greeted = false;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_VIB, OUTPUT); digitalWrite(PIN_VIB, LOW);
+  pinMode(PIN_BUZZ, OUTPUT);
+  analogReadResolution(12);
+
+  // Vilken knapp väckte oss?
+  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) {
+    uint64_t st = esp_sleep_get_ext1_wakeup_status();
+    for (int i = 0; i < NUM_BTN; i++)
+      if (st & (1ULL << BTN_PIN[i])) { pendingWake = i; break; }
+  }
+  for (int i = 0; i < NUM_BTN; i++) {
+    rtc_gpio_deinit((gpio_num_t)BTN_PIN[i]);
+    pinMode(BTN_PIN[i], INPUT_PULLUP);
+    pressed[i] = (pendingWake == i);   // trycket som väckte räknas som redan nedtryckt
+    pressedAt[i] = lastRepeat[i] = millis();
+  }
+  if (pendingWake >= 0) feedbackPress();
+
+  loadConfig();
+  bleSetup();
+  wakeAt = lastActivity = millis();
+}
+
+void loop() {
+  processCommands();
+  uint32_t now = millis();
+
+  // Ny anslutning: säg hej och skicka batterinivå
+  if (justConnected) {
+    justConnected = false;
+    greeted = false;
+  }
+  if (connCount > 0 && !greeted && (appListening() || now - wakeAt > 1500)) {
+    greeted = true;
+    feedbackConnected();
+    int pct = batteryPercent();
+    hid->setBatteryLevel(pct);
+    if (pct <= LOW_BATTERY_PCT) feedbackLowBatt();
+  }
+
+  // Appen har just börjat lyssna: skicka batterinivån
+  static bool wasListening = false;
+  bool listening = appListening();
+  if (listening && !wasListening) {
+    char evt[12];
+    snprintf(evt, sizeof(evt), "BAT %d", batteryPercent());
+    sendEvent(evt);
+  }
+  wasListening = listening;
+
+  // Utför knapptrycket som väckte kontrollen när appen (eller telefonen) är redo
+  if (pendingWake >= 0) {
+    bool ready = appListening() || (connCount > 0 && now - wakeAt > APP_WAIT_MS);
+    if (ready) { delay(150); doPress(pendingWake); pendingWake = -1; }
+    else if (now - wakeAt > 20000) pendingWake = -1;   // ingen telefon i närheten
+  }
+
+  // Läs knapparna
+  for (int i = 0; i < NUM_BTN; i++) {
+    bool down = digitalRead(BTN_PIN[i]) == LOW;
+    if (down && !pressed[i] && now - pressedAt[i] > 40) {
+      pressed[i] = true;
+      pressedAt[i] = lastRepeat[i] = now;
+      lastActivity = now;
+      feedbackPress();
+      if (connCount == 0) { beep(500, 120); }      // inte ansluten än
+      else doPress(i);
+    } else if (!down && pressed[i] && now - pressedAt[i] > 40) {
+      pressed[i] = false;
+      pressedAt[i] = now;
+      lastActivity = now;
+    } else if (down && pressed[i] && (i == BVOLDN || i == BVOLUP)) {
+      // håll inne volym = upprepa
+      if (now - pressedAt[i] > 500 && now - lastRepeat[i] > 180) {
+        lastRepeat[i] = now;
+        lastActivity = now;
+        doPress(i);
+      }
+    }
+  }
+
+  // Sov när ingen knapp är nedtryckt och det har varit tyst länge
+  bool anyDown = false;
+  for (int i = 0; i < NUM_BTN; i++) anyDown |= pressed[i];
+  if (!anyDown && pendingWake < 0 && now - lastActivity > SLEEP_AFTER_MS) goToSleep();
+
+  delay(10);
+}

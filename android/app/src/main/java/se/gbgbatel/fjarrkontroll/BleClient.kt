@@ -199,7 +199,7 @@ class BleClient(private val ctx: Context) {
 
     suspend fun connect(device: BluetoothDevice) = mutex.withLock {
         closeInternal()
-        op(15_000) {
+        op(30_000) {
             gatt = device.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE)
             gatt != null
         }

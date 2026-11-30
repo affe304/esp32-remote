@@ -82,6 +82,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             evt == "PLAY" -> playPause()
             evt == "NEXT" -> skip(true)
             evt == "PREV" -> skip(false)
+            evt.startsWith("BAT ") -> battery(evt.substring(4).trim().toIntOrNull())
         }
     }
 
@@ -128,6 +129,12 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             val t = title(controllerFor(pkg))
             if (!t.isNullOrBlank()) { delay(600); speak(t); break }
         }
+    }
+
+    private fun battery(pct: Int?) {
+        if (pct == null) return
+        RemoteLink.battery = pct
+        if (pct <= 15) speak("Fjärrkontrollens batteri är lågt, $pct procent. Sätt den på laddning.")
     }
 
     private fun target(): MediaController? =

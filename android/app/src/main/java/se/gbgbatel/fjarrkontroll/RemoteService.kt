@@ -63,7 +63,7 @@ class RemoteService : Service() {
                         RemoteLink.connected = false
                         RemoteLink.connectOnce()
                     }
-                    delay(8_000)
+                    delay(if (RemoteLink.connected) 5_000 else 500)
                 }
             }
         }
