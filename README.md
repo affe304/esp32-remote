@@ -17,7 +17,7 @@ Senaste versionen:
 Varje ändring i `android/` bygger en ny APK automatiskt via GitHub Actions.
 
 ## Firmware
-Flasha `fjarrkontroll_merged_0x0.bin` (under Releases eller byggd själv) till adress `0x0`,
+Flasha `firmware/fjarrkontroll_merged_0x0.bin` till adress `0x0`,
 t.ex. med https://espressif.github.io/esptool-js/
 
 ## Bluetooth-protokoll
