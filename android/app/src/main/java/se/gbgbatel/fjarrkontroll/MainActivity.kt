@@ -129,10 +129,15 @@ fun App(ble: BleClient) {
         busy = true
         try {
             report("Söker fjärrkontrollen…")
-            val dev = ble.bondedRemotes().firstOrNull() ?: ble.scan()
-                ?: throw java.io.IOException("Hittade ingen ESP32. Är den på och parkopplad?")
-            report("Ansluter till ${dev.name ?: "ESP32"}…")
-            ble.connect(dev)
+            val candidates = ble.bondedRemotes().ifEmpty { listOfNotNull(ble.scan()) }
+            if (candidates.isEmpty()) throw java.io.IOException("Hittade ingen ESP32. Är den på och parkopplad?")
+            var lastError: Throwable? = null
+            var ok = false
+            for (dev in candidates) {
+                report("Ansluter till ${dev.name ?: "ESP32"}…")
+                try { ble.connect(dev); ok = true; break } catch (e: Throwable) { lastError = e }
+            }
+            if (!ok) throw lastError ?: java.io.IOException("Kunde inte ansluta")
             parseConfig(ble.read()).forEachIndexed { i, b -> if (b != null && i < 5) buttons[i] = b }
             connected = true
             report("Ansluten. Knapparna är inlästa.")

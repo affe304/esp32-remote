@@ -34,6 +34,7 @@ class BleClient(private val ctx: Context) {
         val SVC: UUID = UUID.fromString("6e7f0001-8a4b-4d2c-9a1e-2b3c4d5e6f70")
         val CHR: UUID = UUID.fromString("6e7f0002-8a4b-4d2c-9a1e-2b3c4d5e6f70")
         const val NAME_PREFIX = "ESP32"
+        const val EXACT_NAME = "ESP32 Fjärrkontroll"
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -111,7 +112,14 @@ class BleClient(private val ctx: Context) {
 
     /** Parkopplade enheter vars namn börjar med "ESP32". */
     fun bondedRemotes(): List<BluetoothDevice> =
-        adapter?.bondedDevices.orEmpty().filter { (it.name ?: "").startsWith(NAME_PREFIX) }
+        adapter?.bondedDevices.orEmpty()
+            .filter { (it.name ?: "").startsWith(NAME_PREFIX) }
+            .sortedBy { if (it.name == EXACT_NAME) 0 else 1 }
+
+    /** Tvingar Android att glömma sparade tjänster (dold men välkänd metod). */
+    private fun refreshCache(g: BluetoothGatt): Boolean = runCatching {
+        g.javaClass.getMethod("refresh").invoke(g) as Boolean
+    }.getOrDefault(false)
 
     /** Söker efter en annonserande ESP32 i upp till [timeoutMs] ms. */
     suspend fun scan(timeoutMs: Long = 8_000): BluetoothDevice? {
@@ -147,10 +155,15 @@ class BleClient(private val ctx: Context) {
             gatt != null
         }
         runCatching { op(5_000) { gatt!!.requestMtu(185) } }
+        refreshCache(gatt!!)
+        kotlinx.coroutines.delay(300)
         val ok = op(10_000) { gatt!!.discoverServices() } as Boolean
         if (!ok) throw IOException("Kunde inte läsa fjärrkontrollens tjänster")
         chr = gatt!!.getService(SVC)?.getCharacteristic(CHR)
-            ?: throw IOException("Hittar inte inställningstjänsten. Är firmware v3 flashad?")
+        if (chr == null) {
+            closeInternal()
+            throw IOException("${device.name ?: "Enheten"} saknar inställningstjänsten. Är firmware v3 flashad?")
+        }
     }
 
     suspend fun read(): String = mutex.withLock {
