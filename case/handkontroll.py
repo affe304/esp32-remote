@@ -58,6 +58,14 @@ def make_base():
     # Stöd för hålkortet
     for (x, y) in SUPPORTS:
         base = base.union(cq.Workplane("XY").circle(2.5).extrude(BOARD_Z - FLOOR).translate((x, y, FLOOR)))
+    # Styrningar som centrerar hålkortet (längs kanterna nära hörnen)
+    gh = BOARD_Z + BOARD_T + 1.0 - FLOOR
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            base = base.union(cq.Workplane("XY").rect(0.9, 14.0).extrude(gh)
+                              .translate((sx * (BOARD_X / 2 + 0.3 + 0.45), sy * (BOARD_Y / 2 - 8.0), FLOOR)))
+            base = base.union(cq.Workplane("XY").rect(12.0, 0.9).extrude(gh)
+                              .translate((sx * (BOARD_X / 2 - 7.0), sy * (BOARD_Y / 2 + 0.3 + 0.45), FLOOR)))
     # Skruvbossar i botten
     for (x, y) in POSTS:
         base = base.union(cq.Workplane("XY").circle(4.5).extrude(BOSS_TOP - FLOOR).translate((x, y, FLOOR)))
