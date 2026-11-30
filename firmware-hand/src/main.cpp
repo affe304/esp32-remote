@@ -2,6 +2,7 @@
  * Handkontroll för Android – Seeed XIAO ESP32-S3 (utan skärm)
  * -----------------------------------------------------------
  * 8 knappar: 5 appknappar, play/paus, volym ner, volym upp.
+ * Play-knappen som på hörlurar: 1 tryck = play/paus, 2 snabba = nästa, 3 snabba = föregående.
  * - Är Fjärrkontroll-appen ansluten skickas knapptrycken till den (B1–B5, PLAY),
  *   annars fungerar kontrollen som Bluetooth-tangentbord (reservläge).
  * - Volym går alltid direkt som mediatangent. Håll inne för att upprepa.
@@ -34,6 +35,7 @@
 #define LOW_BATTERY_PCT  15
 #define VIBRATE          1                       // 0 = av
 #define BEEP             1                       // 0 = av
+#define MULTI_CLICK_MS   400UL                   // tid mellan tryck för dubbel-/trippelklick
 
 enum BtnId { BTN1, BTN2, BTN3, BTN4, BTN5, BPLAY, BVOLDN, BVOLUP, NUM_BTN };
 const uint8_t BTN_PIN[NUM_BTN] = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -58,6 +60,7 @@ const QuickButton defaultButtons[5] = {
 QuickButton quickButtons[5];
 
 const uint16_t USAGE_PLAY = 0x00CD, USAGE_VOLUP = 0x00E9, USAGE_VOLDN = 0x00EA;
+const uint16_t USAGE_NEXT = 0x00B5, USAGE_PREV = 0x00B6;
 // =============================================================
 
 // ---------- Återkoppling ----------
@@ -247,6 +250,10 @@ void doPress(int id) {
     if (!sendEvent(evt)) sendKey(quickButtons[id].modifier, quickButtons[id].keycode);
   } else if (id == BPLAY) {
     if (!sendEvent("PLAY")) sendMedia(USAGE_PLAY);
+  } else if (id == 100) {          // nästa (dubbelklick på play)
+    if (!sendEvent("NEXT")) sendMedia(USAGE_NEXT);
+  } else if (id == 101) {          // föregående (trippelklick på play)
+    if (!sendEvent("PREV")) sendMedia(USAGE_PREV);
   } else if (id == BVOLDN) {
     sendMedia(USAGE_VOLDN);
   } else if (id == BVOLUP) {
@@ -302,6 +309,15 @@ uint32_t lastActivity = 0;
 int pendingWake = -1;       // knapp som väckte kontrollen
 uint32_t wakeAt = 0;
 bool greeted = false;
+int playClicks = 0;          // antal snabba tryck på play
+uint32_t playLastRelease = 0;
+
+void firePlayClicks() {
+  if (playClicks == 1) doPress(BPLAY);
+  else if (playClicks == 2) doPress(100);
+  else if (playClicks >= 3) doPress(101);
+  playClicks = 0;
+}
 
 void setup() {
   Serial.begin(115200);
@@ -358,7 +374,12 @@ void loop() {
   // Utför knapptrycket som väckte kontrollen när appen (eller telefonen) är redo
   if (pendingWake >= 0) {
     bool ready = appListening() || (connCount > 0 && now - wakeAt > APP_WAIT_MS);
-    if (ready) { delay(150); doPress(pendingWake); pendingWake = -1; }
+    if (ready) {
+      delay(150);
+      if (pendingWake == BPLAY) { playClicks = max(playClicks, 1); playLastRelease = now; }
+      else doPress(pendingWake);
+      pendingWake = -1;
+    }
     else if (now - wakeAt > 20000) pendingWake = -1;   // ingen telefon i närheten
   }
 
@@ -371,9 +392,11 @@ void loop() {
       lastActivity = now;
       feedbackPress();
       if (connCount == 0) { beep(500, 120); }      // inte ansluten än
+      else if (i == BPLAY) playClicks++;           // avgörs när trycken är klara
       else doPress(i);
     } else if (!down && pressed[i] && now - pressedAt[i] > 40) {
       pressed[i] = false;
+      if (i == BPLAY) playLastRelease = now;
       pressedAt[i] = now;
       lastActivity = now;
     } else if (down && pressed[i] && (i == BVOLDN || i == BVOLUP)) {
@@ -386,10 +409,13 @@ void loop() {
     }
   }
 
+  // Play: när ingen nytt tryck kommit inom MULTI_CLICK_MS avgörs 1/2/3 tryck
+  if (playClicks > 0 && !pressed[BPLAY] && now - playLastRelease > MULTI_CLICK_MS) firePlayClicks();
+
   // Sov när ingen knapp är nedtryckt och det har varit tyst länge
   bool anyDown = false;
   for (int i = 0; i < NUM_BTN; i++) anyDown |= pressed[i];
-  if (!anyDown && pendingWake < 0 && now - lastActivity > SLEEP_AFTER_MS) goToSleep();
+  if (!anyDown && pendingWake < 0 && playClicks == 0 && now - lastActivity > SLEEP_AFTER_MS) goToSleep();
 
   delay(10);
 }
