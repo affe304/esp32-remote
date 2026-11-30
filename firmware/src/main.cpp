@@ -1,0 +1,578 @@
+/*
+ * Fjärrkontroll för Android-telefon – Freenove FNK0104S
+ * -----------------------------------------------------
+ * ESP32-S3 blir ett Bluetooth-tangentbord (BLE HID) för telefonen.
+ *  - 5 stora snabbvalsknappar skickar valfri tangentkombination (t.ex. Cmd+P).
+ *    Namn, färg och genväg ställs in från webbappen via Bluetooth och sparas i flash.
+ *  - Medieraden längst ner skickar riktiga mediatangenter
+ *    (föregående, play/paus, nästa, volym ner/upp) som fungerar utan extra app.
+ *  - Skärmen släcks efter SCREEN_TIMEOUT_MS. Första tryck väcker bara skärmen.
+ *
+ * Pinnar (FNK0104S fabrikskoppling):
+ *   LCD  SCLK 12, MOSI 11, MISO 13, CS 10, DC 46, backlight 45
+ *   Touch FT6336U  SDA 16, SCL 15, RST 18, INT 17, adress 0x38
+ */
+
+#include <Arduino.h>
+#include <LovyanGFX.hpp>
+#include <NimBLEDevice.h>
+#include <NimBLEHIDDevice.h>
+#include <Preferences.h>
+#include <mutex>
+#include <vector>
+
+class NimBLEServer;
+void cfgServiceSetup(NimBLEServer* server);
+
+// ======================= INSTÄLLNINGAR =======================
+
+#define DEVICE_NAME        "ESP32 Fjärrkontroll"
+#define SCREEN_TIMEOUT_MS  60000UL   // skärmen släcks efter 60 s utan tryck
+#define BACKLIGHT_LEVEL    200       // 0–255
+
+// Om färgerna ser fel ut (svart bakgrund blir vit -> ändra INVERT,
+// rött och blått byter plats -> ändra RGB_ORDER_BGR).
+#define PANEL_INVERT       true
+#define PANEL_RGB_ORDER    false
+
+// Om touchen hamnar spegelvänt/fel: prova 0, 1, 2 eller 3.
+#define TOUCH_OFFSET_ROT   0
+
+// HID-tangentkoder (USB HID Usage Page 0x07)
+#define KEY_F6   0x3F
+#define KEY_F7   0x40
+#define KEY_F8   0x41
+#define KEY_F9   0x42
+#define KEY_F10  0x43
+#define KEY_P    0x13
+
+// Modifierare (bitar i HID-rapportens första byte)
+#define MOD_NONE  0x00
+#define MOD_CTRL  0x01
+#define MOD_SHIFT 0x02
+#define MOD_ALT   0x04
+#define MOD_CMD   0x08   // vänster Meta/Windows/"Cmd"
+
+// Bluetooth-tjänst för inställningar (webbappen pratar med denna)
+#define CFG_SERVICE_UUID "6e7f0001-8a4b-4d2c-9a1e-2b3c4d5e6f70"
+#define CFG_CHAR_UUID    "6e7f0002-8a4b-4d2c-9a1e-2b3c4d5e6f70"
+
+struct QuickButton {
+  char label[17];      // bara A–Z, siffror och vanliga tecken (inte åäö)
+  uint8_t r, g, b;     // knappfärg
+  uint8_t modifier;    // MOD_NONE, MOD_CMD (Meta/Windows), MOD_CTRL, MOD_ALT, MOD_SHIFT – kan kombineras med |
+  uint8_t keycode;     // tangent som skickas till telefonen
+};
+
+const QuickButton defaultButtons[5] = {
+  {"Storytel", 255, 85,  40, MOD_NONE, KEY_F6},
+  {"Spotify",   30, 185, 84, MOD_CMD,  KEY_P},   // Cmd+P = Samsungs musikgenväg
+  {"Knapp 3",   50, 110, 220, MOD_NONE, KEY_F8},
+  {"Knapp 4",  150,  80, 210, MOD_NONE, KEY_F9},
+  {"Knapp 5",   20, 160, 160, MOD_NONE, KEY_F10},
+};
+QuickButton quickButtons[5];
+
+// Valfria fysiska knappar (koppla mellan GPIO och GND). -1 = används inte.
+// Kontrollera på kortets kontaktlist vilka GPIO som är lediga innan du fyller i.
+int8_t physicalPins[5] = {-1, -1, -1, -1, -1};
+
+// =============================================================
+
+// ---------- Display ----------
+class LGFX : public lgfx::LGFX_Device {
+  lgfx::Panel_ST7796 _panel;
+  lgfx::Bus_SPI      _bus;
+  lgfx::Touch_FT5x06 _touch;
+public:
+  LGFX() {
+    {
+      auto cfg = _bus.config();
+      cfg.spi_host    = SPI2_HOST;
+      cfg.spi_mode    = 0;
+      cfg.freq_write  = 40000000;
+      cfg.freq_read   = 16000000;
+      cfg.spi_3wire   = false;
+      cfg.use_lock    = true;
+      cfg.dma_channel = SPI_DMA_CH_AUTO;
+      cfg.pin_sclk    = 12;
+      cfg.pin_mosi    = 11;
+      cfg.pin_miso    = 13;
+      cfg.pin_dc      = 46;
+      _bus.config(cfg);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto cfg = _panel.config();
+      cfg.pin_cs          = 10;
+      cfg.pin_rst         = -1;      // LCD-reset sitter på kortets reset
+      cfg.pin_busy        = -1;
+      cfg.panel_width     = 320;
+      cfg.panel_height    = 480;
+      cfg.offset_x        = 0;
+      cfg.offset_y        = 0;
+      cfg.offset_rotation = 0;
+      cfg.readable        = true;
+      cfg.invert          = PANEL_INVERT;
+      cfg.rgb_order       = PANEL_RGB_ORDER;
+      cfg.dlen_16bit      = false;
+      cfg.bus_shared      = false;
+      _panel.config(cfg);
+    }
+    {
+      auto cfg = _touch.config();
+      cfg.x_min           = 0;
+      cfg.x_max           = 319;
+      cfg.y_min           = 0;
+      cfg.y_max           = 479;
+      cfg.pin_int         = 17;
+      cfg.pin_rst         = 18;
+      cfg.bus_shared      = false;
+      cfg.offset_rotation = TOUCH_OFFSET_ROT;
+      cfg.i2c_port        = 0;
+      cfg.i2c_addr        = 0x38;
+      cfg.pin_sda         = 16;
+      cfg.pin_scl         = 15;
+      cfg.freq            = 400000;
+      _touch.config(cfg);
+      _panel.setTouch(&_touch);
+    }
+    setPanel(&_panel);
+  }
+};
+
+static LGFX lcd;
+
+#define PIN_BACKLIGHT 45
+#define BL_CHANNEL    0
+
+// ---------- Layout (stående 320x480) ----------
+struct Rect { int16_t x, y, w, h; };
+
+static const int16_t SCR_W = 320;
+static const int16_t TOP_H = 40;
+Rect quickRects[5];
+Rect mediaRects[5];
+
+enum MediaKey { M_PREV, M_PLAY, M_NEXT, M_VOLDN, M_VOLUP };
+static const uint16_t mediaUsage[5] = {0x00B6, 0x00CD, 0x00B5, 0x00EA, 0x00E9};
+
+void buildLayout() {
+  const int16_t margin = 10, gap = 8, h = 64;
+  int16_t y = TOP_H + 10;
+  for (int i = 0; i < 5; i++) {
+    quickRects[i] = {margin, y, (int16_t)(SCR_W - 2 * margin), h};
+    y += h + gap;
+  }
+  const int16_t mGap = 6;
+  const int16_t mW = (SCR_W - 2 * margin - 4 * mGap) / 5;
+  const int16_t mY = y + 2;
+  const int16_t mH = 480 - mY - 8;
+  for (int i = 0; i < 5; i++) {
+    mediaRects[i] = {(int16_t)(margin + i * (mW + mGap)), mY, mW, mH};
+  }
+}
+
+bool hit(const Rect& r, int16_t x, int16_t y) {
+  return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+// ---------- BLE HID ----------
+static const uint8_t reportMap[] = {
+  // Tangentbord, Report ID 1
+  0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,
+  0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
+  0x75, 0x01, 0x95, 0x08, 0x81, 0x02,              // modifierare
+  0x95, 0x01, 0x75, 0x08, 0x81, 0x01,              // reserverad byte
+  0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x73,
+  0x05, 0x07, 0x19, 0x00, 0x29, 0x73, 0x81, 0x00,  // 6 tangenter
+  0xC0,
+  // Media (Consumer Control), Report ID 2, en 16-bitars usage
+  0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x02,
+  0x15, 0x00, 0x26, 0xFF, 0x03, 0x19, 0x00, 0x2A, 0xFF, 0x03,
+  0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
+  0xC0
+};
+
+NimBLEHIDDevice*     hid        = nullptr;
+NimBLECharacteristic* kbInput    = nullptr;
+NimBLECharacteristic* mediaInput = nullptr;
+volatile bool bleConnected = false;
+volatile bool statusDirty  = true;
+
+volatile int connCount = 0;
+
+class ServerCB : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* s) override {
+    connCount++;
+    bleConnected = true;
+    statusDirty  = true;
+    // Fortsätt annonsera så att webbappen (Chrome) kan hitta kontrollen
+    // även när telefonen redan är ansluten som tangentbord.
+    NimBLEDevice::startAdvertising();
+  }
+  void onDisconnect(NimBLEServer* s) override {
+    if (connCount > 0) connCount--;
+    bleConnected = connCount > 0;
+    statusDirty  = true;
+    NimBLEDevice::startAdvertising();
+  }
+};
+
+void bleSetup() {
+  NimBLEDevice::init(DEVICE_NAME);
+  NimBLEDevice::setPower(ESP_PWR_LVL_P9);
+  // Bonding + "Just works" – telefonen kommer ihåg kontrollen
+  NimBLEDevice::setSecurityAuth(true, false, true);
+  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+
+  NimBLEServer* server = NimBLEDevice::createServer();
+  server->setCallbacks(new ServerCB());
+
+  hid        = new NimBLEHIDDevice(server);
+  kbInput    = hid->inputReport(1);
+  mediaInput = hid->inputReport(2);
+
+  hid->manufacturer()->setValue(std::string("gbgbatel"));
+  hid->pnp(0x02, 0xE502, 0xA111, 0x0210);
+  hid->hidInfo(0x00, 0x01);
+  hid->reportMap((uint8_t*)reportMap, sizeof(reportMap));
+  hid->startServices();
+  cfgServiceSetup(server);
+  hid->setBatteryLevel(100);
+
+  NimBLEAdvertising* adv = server->getAdvertising();
+  adv->setAppearance(0x03C1);  // HID-tangentbord
+  adv->addServiceUUID(hid->hidService()->getUUID());
+  adv->setScanResponse(true);
+  adv->start();
+}
+
+void sendKey(uint8_t modifier, uint8_t keycode) {
+  if (!bleConnected) return;
+  uint8_t rep[8] = {modifier, 0, 0, 0, 0, 0, 0, 0};
+  if (modifier) {                      // tryck ner modifieraren först
+    kbInput->setValue(rep, sizeof(rep));
+    kbInput->notify();
+    delay(20);
+  }
+  rep[2] = keycode;
+  kbInput->setValue(rep, sizeof(rep));
+  kbInput->notify();
+  delay(40);
+  memset(rep, 0, sizeof(rep));
+  kbInput->setValue(rep, sizeof(rep));
+  kbInput->notify();
+}
+
+void sendMedia(uint16_t usage) {
+  if (!bleConnected) return;
+  uint8_t rep[2] = {(uint8_t)(usage & 0xFF), (uint8_t)(usage >> 8)};
+  mediaInput->setValue(rep, sizeof(rep));
+  mediaInput->notify();
+  delay(30);
+  rep[0] = rep[1] = 0;
+  mediaInput->setValue(rep, sizeof(rep));
+  mediaInput->notify();
+}
+
+// ---------- Inställningar (NVS + Bluetooth) ----------
+// Format per knapp (en rad):  namn;RRGGBB;modifierare(dec);tangent(hex)
+// Kommandon som skrivs till CFG_CHAR:  "SET n;namn;RRGGBB;mod;key"  "TEST n"  "RESET"
+Preferences prefs;
+std::mutex cfgMutex;
+std::vector<std::string> pendingCmds;
+
+std::string buttonLine(const QuickButton& b) {
+  char buf[48];
+  snprintf(buf, sizeof(buf), "%s;%02X%02X%02X;%u;%02X", b.label, b.r, b.g, b.b, b.modifier, b.keycode);
+  return std::string(buf);
+}
+
+std::string serializeConfig() {
+  std::string out;
+  for (int i = 0; i < 5; i++) {
+    out += buttonLine(quickButtons[i]);
+    if (i < 4) out += "\n";
+  }
+  return out;
+}
+
+bool parseButton(const String& line, QuickButton& out) {
+  int p1 = line.indexOf(';');
+  int p2 = line.indexOf(';', p1 + 1);
+  int p3 = line.indexOf(';', p2 + 1);
+  if (p1 < 0 || p2 < 0 || p3 < 0) return false;
+  String label = line.substring(0, p1);
+  String hex   = line.substring(p1 + 1, p2);
+  long mod     = line.substring(p2 + 1, p3).toInt();
+  long key     = strtol(line.substring(p3 + 1).c_str(), nullptr, 16);
+  if (hex.length() != 6 || mod < 0 || mod > 255 || key <= 0 || key > 0xFF) return false;
+  long rgb = strtol(hex.c_str(), nullptr, 16);
+  QuickButton b;
+  memset(&b, 0, sizeof(b));
+  strncpy(b.label, label.c_str(), sizeof(b.label) - 1);
+  b.r = (rgb >> 16) & 0xFF;
+  b.g = (rgb >> 8) & 0xFF;
+  b.b = rgb & 0xFF;
+  b.modifier = (uint8_t)mod;
+  b.keycode  = (uint8_t)key;
+  out = b;
+  return true;
+}
+
+void saveConfig() {
+  prefs.putString("cfg", serializeConfig().c_str());
+}
+
+void loadConfig() {
+  memcpy(quickButtons, defaultButtons, sizeof(quickButtons));
+  prefs.begin("remote", false);
+  String cfg = prefs.getString("cfg", "");
+  int start = 0;
+  for (int i = 0; i < 5 && start < (int)cfg.length(); i++) {
+    int nl = cfg.indexOf('\n', start);
+    if (nl < 0) nl = cfg.length();
+    QuickButton b;
+    if (parseButton(cfg.substring(start, nl), b)) quickButtons[i] = b;
+    start = nl + 1;
+  }
+}
+
+class CfgCB : public NimBLECharacteristicCallbacks {
+  void onRead(NimBLECharacteristic* c) override {
+    std::lock_guard<std::mutex> lock(cfgMutex);
+    c->setValue(serializeConfig());
+  }
+  void onWrite(NimBLECharacteristic* c) override {
+    std::lock_guard<std::mutex> lock(cfgMutex);
+    pendingCmds.push_back(c->getValue());
+  }
+};
+
+void cfgServiceSetup(NimBLEServer* server) {
+  NimBLEService* svc = server->createService(CFG_SERVICE_UUID);
+  NimBLECharacteristic* ch = svc->createCharacteristic(
+      CFG_CHAR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE);
+  ch->setCallbacks(new CfgCB());
+  svc->start();
+}
+
+// ---------- Rita ----------
+uint16_t col(uint8_t r, uint8_t g, uint8_t b) { return lcd.color565(r, g, b); }
+
+uint16_t dim(uint8_t r, uint8_t g, uint8_t b) { return lcd.color565(r / 2, g / 2, b / 2); }
+
+void drawStatus() {
+  lcd.fillRect(0, 0, SCR_W, TOP_H, col(25, 25, 30));
+  lcd.setFont(&fonts::FreeSansBold9pt7b);
+  lcd.setTextDatum(middle_left);
+  lcd.setTextColor(TFT_WHITE);
+  lcd.drawString("Fjarrkontroll", 12, TOP_H / 2);
+
+  uint16_t dot = bleConnected ? col(40, 200, 90) : col(240, 160, 30);
+  const char* txt = bleConnected ? "Ansluten" : "Soker telefon...";
+  lcd.setTextDatum(middle_right);
+  lcd.setTextColor(dot);
+  lcd.drawString(txt, SCR_W - 30, TOP_H / 2);
+  lcd.fillCircle(SCR_W - 16, TOP_H / 2, 6, dot);
+}
+
+void drawQuick(int i, bool pressed) {
+  const Rect& r = quickRects[i];
+  const QuickButton& b = quickButtons[i];
+  uint16_t fill = pressed ? dim(b.r, b.g, b.b) : col(b.r, b.g, b.b);
+  lcd.fillRoundRect(r.x, r.y, r.w, r.h, 12, fill);
+  lcd.setFont(&fonts::FreeSansBold18pt7b);
+  lcd.setTextDatum(middle_center);
+  lcd.setTextColor(TFT_WHITE);
+  lcd.drawString(b.label, r.x + r.w / 2, r.y + r.h / 2 + 2);
+}
+
+void drawMediaIcon(int i, int16_t cx, int16_t cy, uint16_t c) {
+  switch (i) {
+    case M_PREV:
+      lcd.fillRect(cx - 12, cy - 10, 4, 20, c);
+      lcd.fillTriangle(cx + 10, cy - 10, cx + 10, cy + 10, cx - 7, cy, c);
+      break;
+    case M_PLAY:
+      lcd.fillTriangle(cx - 12, cy - 11, cx - 12, cy + 11, cx + 3, cy, c);
+      lcd.fillRect(cx + 5, cy - 10, 4, 20, c);
+      lcd.fillRect(cx + 11, cy - 10, 4, 20, c);
+      break;
+    case M_NEXT:
+      lcd.fillTriangle(cx - 10, cy - 10, cx - 10, cy + 10, cx + 7, cy, c);
+      lcd.fillRect(cx + 8, cy - 10, 4, 20, c);
+      break;
+    case M_VOLDN:
+    case M_VOLUP:
+      lcd.fillRect(cx - 14, cy - 5, 6, 10, c);
+      lcd.fillTriangle(cx - 8, cy - 5, cx - 8, cy + 5, cx - 1, cy, c);
+      lcd.fillTriangle(cx - 1, cy - 11, cx - 1, cy + 11, cx - 9, cy, c);
+      lcd.fillRect(cx + 4, cy - 1, 11, 3, c);
+      if (i == M_VOLUP) lcd.fillRect(cx + 8, cy - 5, 3, 11, c);
+      break;
+  }
+}
+
+void drawMedia(int i, bool pressed) {
+  const Rect& r = mediaRects[i];
+  lcd.fillRoundRect(r.x, r.y, r.w, r.h, 10, pressed ? col(70, 70, 80) : col(45, 45, 52));
+  drawMediaIcon(i, r.x + r.w / 2, r.y + r.h / 2, TFT_WHITE);
+}
+
+void drawAll() {
+  lcd.fillScreen(TFT_BLACK);
+  drawStatus();
+  for (int i = 0; i < 5; i++) drawQuick(i, false);
+  for (int i = 0; i < 5; i++) drawMedia(i, false);
+  statusDirty = false;
+}
+
+// ---------- Bakgrundsbelysning ----------
+bool screenOn = true;
+uint32_t lastActivity = 0;
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+void setBacklight(uint8_t level) { ledcWrite(PIN_BACKLIGHT, level); }
+#else
+void setBacklight(uint8_t level) { ledcWrite(BL_CHANNEL, level); }
+#endif
+
+void wake() {
+  lastActivity = millis();
+  if (!screenOn) {
+    setBacklight(BACKLIGHT_LEVEL);
+    screenOn = true;
+  }
+}
+
+// ---------- Setup / loop ----------
+bool physPrev[5] = {false, false, false, false, false};
+
+void setup() {
+  Serial.begin(115200);
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcAttach(PIN_BACKLIGHT, 20000, 8);
+#else
+  ledcSetup(BL_CHANNEL, 20000, 8);
+  ledcAttachPin(PIN_BACKLIGHT, BL_CHANNEL);
+#endif
+  setBacklight(BACKLIGHT_LEVEL);
+
+  loadConfig();
+  lcd.init();
+  lcd.setRotation(0);  // stående
+  buildLayout();
+  drawAll();
+
+  for (int i = 0; i < 5; i++)
+    if (physicalPins[i] >= 0) pinMode(physicalPins[i], INPUT_PULLUP);
+
+  bleSetup();
+  lastActivity = millis();
+}
+
+int activeQuick = -1, activeMedia = -1;
+bool touching = false;
+bool swallowTouch = false;
+
+void processCommands() {
+  std::vector<std::string> cmds;
+  {
+    std::lock_guard<std::mutex> lock(cfgMutex);
+    cmds.swap(pendingCmds);
+  }
+  for (auto& raw : cmds) {
+    String cmd(raw.c_str());
+    cmd.trim();
+    if (cmd.startsWith("SET ")) {
+      int n = cmd.substring(4, 5).toInt() - 1;
+      QuickButton b;
+      if (n >= 0 && n < 5 && cmd.charAt(5) == ';' && parseButton(cmd.substring(6), b)) {
+        { std::lock_guard<std::mutex> lock(cfgMutex); quickButtons[n] = b; }
+        saveConfig();
+        wake();
+        drawQuick(n, false);
+      }
+    } else if (cmd.startsWith("TEST ")) {
+      int n = cmd.substring(5).toInt() - 1;
+      if (n >= 0 && n < 5) {
+        wake();
+        drawQuick(n, true);
+        sendKey(quickButtons[n].modifier, quickButtons[n].keycode);
+        delay(120);
+        drawQuick(n, false);
+      }
+    } else if (cmd == "RESET") {
+      { std::lock_guard<std::mutex> lock(cfgMutex); memcpy(quickButtons, defaultButtons, sizeof(quickButtons)); }
+      saveConfig();
+      wake();
+      for (int i = 0; i < 5; i++) drawQuick(i, false);
+    }
+  }
+}
+
+void loop() {
+  processCommands();
+  if (statusDirty) {
+    statusDirty = false;
+    drawStatus();
+  }
+
+  // --- Touch ---
+  int32_t tx, ty;
+  bool down = lcd.getTouch(&tx, &ty);
+
+  if (down && !touching) {               // nytt tryck
+    touching = true;
+    if (!screenOn) {                     // första trycket väcker bara skärmen
+      wake();
+      swallowTouch = true;
+    } else {
+      wake();
+      swallowTouch = false;
+      for (int i = 0; i < 5; i++) {
+        if (hit(quickRects[i], tx, ty)) {
+          activeQuick = i;
+          drawQuick(i, true);
+          sendKey(quickButtons[i].modifier, quickButtons[i].keycode);
+        }
+        if (hit(mediaRects[i], tx, ty)) {
+          activeMedia = i;
+          drawMedia(i, true);
+          sendMedia(mediaUsage[i]);
+        }
+      }
+    }
+  } else if (!down && touching) {        // släppt
+    touching = false;
+    if (activeQuick >= 0) drawQuick(activeQuick, false);
+    if (activeMedia >= 0) drawMedia(activeMedia, false);
+    activeQuick = activeMedia = -1;
+    lastActivity = millis();
+  }
+
+  // --- Fysiska knappar ---
+  for (int i = 0; i < 5; i++) {
+    if (physicalPins[i] < 0) continue;
+    bool pressed = digitalRead(physicalPins[i]) == LOW;
+    if (pressed && !physPrev[i]) {
+      wake();
+      sendKey(quickButtons[i].modifier, quickButtons[i].keycode);
+      if (screenOn) drawQuick(i, true);
+    } else if (!pressed && physPrev[i]) {
+      if (screenOn) drawQuick(i, false);
+    }
+    physPrev[i] = pressed;
+  }
+
+  // --- Skärmsläckning ---
+  if (screenOn && !touching && millis() - lastActivity > SCREEN_TIMEOUT_MS) {
+    setBacklight(0);
+    screenOn = false;
+  }
+
+  delay(15);
+}

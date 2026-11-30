@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fem färgade knappar, som på fjärrkontrollens skärm -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF5528" android:pathData="M34,30h40a4,4 0,0 1,4 4v2a4,4 0,0 1,-4 4h-40a4,4 0,0 1,-4 -4v-2a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#1EB954" android:pathData="M34,42h40a4,4 0,0 1,4 4v2a4,4 0,0 1,-4 4h-40a4,4 0,0 1,-4 -4v-2a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#326EDC" android:pathData="M34,54h40a4,4 0,0 1,4 4v2a4,4 0,0 1,-4 4h-40a4,4 0,0 1,-4 -4v-2a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#9650D2" android:pathData="M34,66h40a4,4 0,0 1,4 4v2a4,4 0,0 1,-4 4h-40a4,4 0,0 1,-4 -4v-2a4,4 0,0 1,4 -4z" />
+</vector>

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111318">
+<title>Fjärrkontroll – knappar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lugn verktygspanel, som inställningsmenyn på en riktig pryl
+   IDEA: telefonen speglar fjärrkontrollens svarta skärm
+   PICTURE: förhandsvisning av ESP-skärmen med de 5 knapparna i sina färger
+   COLOUR: djupt grafit + knapparnas egna färger, vit arbetsyta
+   TYPE: Figtree 800 rubriker, Figtree text. LAYOUT: en kolumn, mobil först */
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#0d0f13);--card:light-dark(#fff,#171a20);--ink:light-dark(#14161b,#eceef2);--mute:light-dark(#5d6370,#9aa1ad);--line:light-dark(#e1e4e9,#2a2f38);--dev:#111318;--acc:#0a5cff;--ok:#1f9d55;--warn:#d98a00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+h1{font-weight:800;font-size:clamp(28px,7vw,38px);line-height:1.05;margin:4px 0 6px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 18px}
+.device{background:var(--dev);border-radius:22px;padding:14px;box-shadow:0 18px 40px -18px #0009,inset 0 0 0 1px #ffffff14}
+.bar{display:flex;justify-content:space-between;align-items:center;color:#cfd3da;font-size:13px;margin:0 4px 10px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.pill.on i{background:#3ddc84}
+.prev{display:grid;gap:7px}
+.prev div{height:44px;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;text-shadow:0 1px 2px #0006;transition:filter .15s}
+.prev div.flash{filter:brightness(.55)}
+.btn{appearance:none;border:0;border-radius:12px;min-height:48px;padding:0 18px;font:600 16px Figtree,system-ui,sans-serif;cursor:pointer;background:var(--acc);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #0a5cff88;outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+.row .btn{flex:1 1 160px}
+.msg{min-height:22px;font-size:14px;color:var(--mute);margin:4px 2px}
+.msg.err{color:#d23}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0;display:grid;gap:10px}
+.head{display:flex;align-items:center;gap:10px}
+.num{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:#fff;font-weight:800;flex:none}
+.head input[type=text]{flex:1}
+input[type=text],select{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:16px Figtree,system-ui,sans-serif;padding:0 12px}
+input[type=color]{width:48px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:3px;flex:none}
+label.l{font-size:13px;color:var(--mute);display:block;margin-bottom:4px}
+.custom{display:none;gap:8px;flex-wrap:wrap;align-items:center}
+.custom.show{display:flex}
+.mod{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);font-size:15px;cursor:pointer}
+.mod input{width:18px;height:18px}
+.custom select{flex:1 1 120px;width:auto}
+.acts{display:flex;gap:8px}
+.acts .btn{flex:1;min-height:44px}
+.note{font-size:14px;color:var(--mute);border-left:3px solid var(--line);padding-left:10px;margin:18px 0 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Ställ in fjärrkontrollens knappar</h1>
+  <p class="sub">Välj namn, färg och genväg för de fem snabbvalsknapparna. Allt sparas i ESP32:an.</p>
+
+  <section class="device" aria-label="Förhandsvisning av fjärrkontrollens skärm">
+    <div class="bar"><span>Fjarrkontroll</span><span class="pill" id="pill"><i></i><span id="pillTxt">Inte ansluten</span></span></div>
+    <div class="prev" id="prev"></div>
+  </section>
+
+  <div class="row">
+    <button class="btn" id="connect">Anslut via Bluetooth</button>
+    <button class="btn ghost" id="saveAll" disabled>Spara alla</button>
+  </div>
+  <p class="msg" id="msg"></p>
+  <p class="msg err" id="nobt" hidden>Den här webbläsaren saknar Web Bluetooth. Öppna sidan i Chrome på Android.</p>
+
+  <div id="cards"></div>
+
+  <div class="row"><button class="btn ghost" id="reset" disabled>Återställ standardknappar</button></div>
+
+  <p class="note">Genvägarna med Cmd är Samsungs/Androids inbyggda (Cmd+P öppnar standardappen för musik). Vilka som finns kan variera mellan telefoner. F6–F10 används tillsammans med appen Key Mapper.</p>
+</main>
+
+<script>
+{
+const SVC = '6e7f0001-8a4b-4d2c-9a1e-2b3c4d5e6f70';
+const CHR = '6e7f0002-8a4b-4d2c-9a1e-2b3c4d5e6f70';
+
+const PRESETS = [
+  {n:'Musik (Cmd+P)', m:8, k:0x13},
+  {n:'Webbläsare (Cmd+B)', m:8, k:0x05},
+  {n:'Kontakter (Cmd+C)', m:8, k:0x06},
+  {n:'E-post (Cmd+E)', m:8, k:0x08},
+  {n:'Kalender (Cmd+L)', m:8, k:0x0F},
+  {n:'Meddelanden (Cmd+S)', m:8, k:0x16},
+  ...[6,7,8,9,10].map(f => ({n:`F${f} (Key Mapper)`, m:0, k:0x3A + f - 1}))
+];
+const KEYS = [
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((c,i) => [c, 0x04 + i]),
+  ...'1234567890'.split('').map((c,i) => [c, 0x1E + i]),
+  ...Array.from({length:12}, (_,i) => ['F' + (i+1), 0x3A + i])
+];
+const MODS = [['Cmd',8],['Ctrl',1],['Alt',4],['Shift',2]];
+
+const DEFAULTS = [
+  {label:'Storytel', color:'#ff5528', m:0, k:0x3F},
+  {label:'Spotify',  color:'#1eb954', m:8, k:0x13},
+  {label:'Knapp 3',  color:'#326edc', m:0, k:0x41},
+  {label:'Knapp 4',  color:'#9650d2', m:0, k:0x42},
+  {label:'Knapp 5',  color:'#14a0a0', m:0, k:0x43}
+];
+
+let btns = DEFAULTS.map(b => ({...b}));
+let ch = null, device = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clean = s => s.replace(/[åä]/g,'a').replace(/[ÅÄ]/g,'A').replace(/ö/g,'o').replace(/Ö/g,'O')
+                    .replace(/é/g,'e').replace(/[^\x20-\x7E]/g,'').replace(/;/g,',').slice(0,16);
+const hex2 = n => n.toString(16).toUpperCase().padStart(2,'0');
+const presetIndex = b => PRESETS.findIndex(p => p.m === b.m && p.k === b.k);
+
+function msg(t, err){ $('msg').textContent = t; $('msg').className = 'msg' + (err ? ' err' : ''); }
+
+function renderPreview(){
+  $('prev').innerHTML = btns.map((b,i) => `<div id="pv${i}" style="background:${esc(b.color)}">${esc(b.label || ' ')}</div>`).join('');
+}
+
+function renderCards(){
+  $('cards').innerHTML = btns.map((b,i) => {
+    const pi = presetIndex(b);
+    const opts = PRESETS.map((p,j) => `<option value="${j}" ${j===pi?'selected':''}>${esc(p.n)}</option>`).join('')
+               + `<option value="custom" ${pi<0?'selected':''}>Egen kombination…</option>`;
+    const mods = MODS.map(([n,v]) => `<label class="mod"><input type="checkbox" data-i="${i}" data-mod="${v}" ${b.m & v ? 'checked':''}>${n}</label>`).join('');
+    const keys = KEYS.map(([n,v]) => `<option value="${v}" ${v===b.k?'selected':''}>${n}</option>`).join('');
+    return `<article class="card">
+      <div class="head">
+        <span class="num" id="num${i}" style="background:${esc(b.color)}">${i+1}</span>
+        <input type="text" id="lab${i}" data-i="${i}" maxlength="16" value="${esc(b.label)}" aria-label="Namn på knapp ${i+1}">
+        <input type="color" id="col${i}" data-i="${i}" value="${esc(b.color)}" aria-label="Färg på knapp ${i+1}">
+      </div>
+      <div><label class="l" for="pre${i}">Genväg</label><select id="pre${i}" data-i="${i}">${opts}</select></div>
+      <div class="custom ${pi<0?'show':''}" id="cus${i}">${mods}<select id="key${i}" data-i="${i}" aria-label="Tangent">${keys}</select></div>
+      <div class="acts">
+        <button class="btn ghost" data-test="${i}" ${ch?'':'disabled'}>Testa</button>
+        <button class="btn" data-save="${i}" ${ch?'':'disabled'}>Spara</button>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+function render(){ renderPreview(); renderCards(); }
+
+$('cards').addEventListener('input', e => {
+  const t = e.target, i = +t.dataset.i;
+  if (Number.isNaN(i)) return;
+  const b = btns[i];
+  if (t.id === 'lab'+i) { const c = clean(t.value); if (c !== t.value) t.value = c; b.label = c; }
+  else if (t.id === 'col'+i) { b.color = t.value; $('num'+i).style.background = t.value; }
+  else if (t.id === 'pre'+i) {
+    if (t.value === 'custom') $('cus'+i).classList.add('show');
+    else { const p = PRESETS[+t.value]; b.m = p.m; b.k = p.k; $('cus'+i).classList.remove('show'); renderCards(); }
+  }
+  else if (t.id === 'key'+i) b.k = +t.value;
+  else if (t.dataset.mod) b.m = t.checked ? (b.m | +t.dataset.mod) : (b.m & ~+t.dataset.mod);
+  renderPreview();
+});
+
+$('cards').addEventListener('click', async e => {
+  const s = e.target.dataset.save, t = e.target.dataset.test;
+  if (s !== undefined) { await saveOne(+s); msg(`Knapp ${+s+1} sparad.`); }
+  if (t !== undefined) { await send(`TEST ${+t+1}`); flash(+t); msg(`Knapp ${+t+1} skickad till telefonen.`); }
+});
+
+function flash(i){ const el = $('pv'+i); if (!el) return; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 250); }
+
+function line(b){ return `${b.label || ' '};${b.color.slice(1).toUpperCase()};${b.m};${hex2(b.k)}`; }
+
+async function send(text){
+  if (!ch) throw new Error('Inte ansluten');
+  await ch.writeValueWithResponse(new TextEncoder().encode(text));
+}
+async function saveOne(i){ try { await send(`SET ${i+1};${line(btns[i])}`); } catch(err){ msg('Kunde inte spara: ' + err.message, true); throw err; } }
+
+function parse(text){
+  const out = [];
+  text.split('\n').forEach((l,i) => {
+    const p = l.split(';');
+    if (p.length === 4 && i < 5) out[i] = {label:p[0], color:'#' + p[1].toLowerCase(), m:+p[2], k:parseInt(p[3],16)};
+  });
+  return out;
+}
+
+function setConnected(on){
+  $('pill').classList.toggle('on', on);
+  $('pillTxt').textContent = on ? 'Ansluten' : 'Inte ansluten';
+  $('saveAll').disabled = !on; $('reset').disabled = !on;
+  $('connect').textContent = on ? 'Läs in igen' : 'Anslut via Bluetooth';
+  renderCards();
+}
+
+async function readConfig(){
+  const v = await ch.readValue();
+  const got = parse(new TextDecoder().decode(v));
+  got.forEach((b,i) => { if (b) btns[i] = b; });
+  render();
+}
+
+$('connect').addEventListener('click', async () => {
+  try {
+    if (!ch) {
+      msg('Välj "ESP32 Fjärrkontroll" i listan…');
+      device = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ESP32'}], optionalServices:[SVC]});
+      device.addEventListener('gattserverdisconnected', () => { ch = null; setConnected(false); msg('Anslutningen bröts.', true); });
+      const server = await device.gatt.connect();
+      const svc = await server.getPrimaryService(SVC);
+      ch = await svc.getCharacteristic(CHR);
+    }
+    await readConfig();
+    setConnected(true);
+    msg('Ansluten. Knapparna är inlästa från fjärrkontrollen.');
+  } catch(err) {
+    if (err.name === 'NotFoundError') msg('Ingen kontroll vald.', true);
+    else msg('Kunde inte ansluta: ' + err.message + '. Har du flashat firmware v3?', true);
+  }
+});
+
+$('saveAll').addEventListener('click', async () => {
+  try { for (let i = 0; i < 5; i++) await saveOne(i); msg('Alla fem knappar sparade.'); } catch(e){}
+});
+
+$('reset').addEventListener('click', async () => {
+  try { await send('RESET'); btns = DEFAULTS.map(b => ({...b})); render(); msg('Standardknapparna är återställda.'); }
+  catch(err){ msg('Kunde inte återställa: ' + err.message, true); }
+});
+
+if (!navigator.bluetooth) { $('nobt').hidden = false; $('connect').disabled = true; }
+render();
+}
+</script>
+</body>
+</html>
