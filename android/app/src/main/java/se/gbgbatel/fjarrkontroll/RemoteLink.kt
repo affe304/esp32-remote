@@ -58,6 +58,7 @@ object RemoteLink {
     var statusIsError by mutableStateOf(false)
     var resumeTick by mutableStateOf(0)
     var battery by mutableStateOf(-1)
+    var lastEvent by mutableStateOf("")
 
     fun init(ctx: Context) {
         if (::ble.isInitialized) return
@@ -66,7 +67,10 @@ object RemoteLink {
         prefs = AppPrefs(app)
         actions = MediaActions(app, prefs)
         ble.onDisconnected = { connected = false; report("Fjärrkontrollen sover eller är utom räckhåll – ansluter när en knapp trycks.") }
-        ble.onEvent = { evt -> scope.launch { actions.handle(evt) } }
+        ble.onEvent = { evt ->
+            lastEvent = evt + "  (" + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale("sv", "SE")).format(java.util.Date()) + ")"
+            scope.launch { actions.handle(evt) }
+        }
     }
 
     fun report(msg: String, err: Boolean = false) { status = msg; statusIsError = err }

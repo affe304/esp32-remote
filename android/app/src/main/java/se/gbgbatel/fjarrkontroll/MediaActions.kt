@@ -241,6 +241,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
 
     /** Ändrar medievolymen ett steg och spelar telefonens volymljud. */
     fun volume(up: Boolean) {
+        RemoteLink.report("Volym ${if (up) "upp" else "ner"}: ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}/${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}")
         audio.adjustStreamVolume(
             AudioManager.STREAM_MUSIC,
             if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
