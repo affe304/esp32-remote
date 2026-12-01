@@ -232,14 +232,33 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (pkg != null) prefs.currentPkg = pkg
         speak(name)
 
+        // Länk + tillgänglighetstjänsten på: tryck på appens egen Spela-knapp.
+        val useClicker = intent != null && pkg != null && PlayClicker.isEnabled(ctx)
+        if (useClicker) PlayClicker.arm(pkg!!)
+
         val launch = intent ?: pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
         launch?.let {
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             try { ctx.startActivity(it) } catch (_: Exception) { speak("Kunde inte öppna") }
         }
         if (pkg == null) return
-        // En länk laddar ofta en ny bok/spellista – ge appen tid innan play.
-        if (intent != null) delay(2500)
+        if (useClicker) {
+            for (n in 0 until 24) {           // upp till ca 10 s
+                delay(400)
+                PlayClicker.poke()
+                if (PlayClicker.clicked) break
+            }
+            PlayClicker.disarm()
+            if (PlayClicker.clicked) {
+                RemoteLink.report("Startade \"$name\" med appens Spela-knapp")
+                announceTitle(pkg)
+                return
+            }
+            RemoteLink.report("Hittade ingen Spela-knapp i appen – provar på annat sätt", true)
+        } else if (intent != null) {
+            // En länk laddar ofta en ny bok/spellista – ge appen tid innan play.
+            delay(2500)
+        }
 
         // Vänta tills appen har en mediesession och starta uppspelningen.
         var started = false
@@ -260,6 +279,10 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
         if (!started) mediaButtonTo(pkg, KeyEvent.KEYCODE_MEDIA_PLAY)
 
+        announceTitle(pkg)
+    }
+
+    private suspend fun announceTitle(pkg: String) {
         // Läs upp titeln när den finns.
         for (n in 0 until 10) {
             delay(500)

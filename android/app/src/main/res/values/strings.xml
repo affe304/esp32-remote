@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_clicker_desc">Trycker på Spela när fjärrkontrollen öppnar en spellista eller bok, så att uppspelningen startar av sig själv. Används bara direkt efter ett knapptryck på fjärrkontrollen.</string>
+</resources>

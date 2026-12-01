@@ -137,7 +137,8 @@ fun App() {
     val listenerOk = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
     val overlayOk = Settings.canDrawOverlays(ctx)
     val batteryOk = (ctx.getSystemService(PowerManager::class.java)).isIgnoringBatteryOptimizations(ctx.packageName)
-    val allOk = btOk && notifOk && listenerOk && overlayOk && batteryOk
+    val clickerOk = PlayClicker.isEnabled(ctx)
+    val allOk = btOk && notifOk && listenerOk && overlayOk && batteryOk && clickerOk
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         link.resumeTick++
@@ -233,6 +234,9 @@ fun App() {
                     }
                     CheckRow("Visa över andra appar (öppna appar)", overlayOk) {
                         openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true)
+                    }
+                    CheckRow("Tillgänglighet: starta spellistor och böcker från länk", clickerOk) {
+                        openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS, false)
                     }
                     CheckRow("Batteri: obegränsad", batteryOk) {
                         openSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, true)
