@@ -195,10 +195,12 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     private fun voice() {
         val google = "com.google.android.googlequicksearchbox"
         val tries = listOf(
-            "Assistent" to Intent(Intent.ACTION_ASSIST),
+            // Som "Hey Google": assistenten startar direkt i lyssnande läge
+            "Röstassistent (lyssnar)" to Intent("android.intent.action.VOICE_ASSIST"),
+            "Google lyssnar" to Intent(Intent.ACTION_VOICE_COMMAND).setPackage(google),
+            "Google röstsök" to Intent(android.speech.RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE).setPackage(google),
             "Röstkommando" to Intent(Intent.ACTION_VOICE_COMMAND),
-            "Google röst" to Intent(android.speech.RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE).setPackage(google),
-            "Google röst 2" to Intent(Intent.ACTION_VOICE_COMMAND).setPackage(google),
+            "Assistent" to Intent(Intent.ACTION_ASSIST),
             "Gemini" to (ctx.packageManager.getLaunchIntentForPackage("com.google.android.apps.bard") ?: Intent()),
         )
         controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
