@@ -21,6 +21,66 @@
 #include <mutex>
 #include <vector>
 
+// ---------- Uppdatering via Bluetooth (OTA) ----------
+#include <Update.h>
+#ifndef FW_VERSION
+#define FW_VERSION 0
+#endif
+#define OTA_CHAR_UUID "6e7f0004-8a4b-4d2c-9a1e-2b3c4d5e6f70"   // firmwaredata
+#define VER_CHAR_UUID "6e7f0005-8a4b-4d2c-9a1e-2b3c4d5e6f70"   // "typ;version"
+bool sendEvent(const char* evt);
+volatile bool otaActive = false, otaRestart = false;
+volatile size_t otaSize = 0, otaDone = 0;
+
+// Kommandon "OTA BEGIN <storlek>", "OTA END", "OTA ABORT". Returnerar true om det var ett OTA-kommando.
+bool handleOtaCommand(const std::string& v) {
+  if (v.rfind("OTA BEGIN ", 0) == 0) {
+    size_t n = strtoul(v.c_str() + 10, nullptr, 10);
+    if (otaActive) Update.abort();
+    otaDone = 0; otaSize = n;
+    otaActive = n > 0 && Update.begin(n);
+    sendEvent(otaActive ? "OTA READY" : "OTA FAIL begin");
+    return true;
+  }
+  if (v == "OTA END") {
+    bool ok = otaActive && otaDone == otaSize && Update.end(true);
+    otaActive = false;
+    sendEvent(ok ? "OTA OK" : "OTA FAIL end");
+    if (ok) otaRestart = true;
+    return true;
+  }
+  if (v == "OTA ABORT") {
+    if (otaActive) Update.abort();
+    otaActive = false;
+    return true;
+  }
+  return false;
+}
+
+class OtaCB : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* c) override {
+    if (!otaActive) return;
+    std::string v = c->getValue();
+    if (Update.write((uint8_t*)v.data(), v.size()) != v.size()) {
+      Update.abort();
+      otaActive = false;
+      sendEvent("OTA FAIL write");
+      return;
+    }
+    otaDone += v.size();
+  }
+};
+
+void otaServiceSetup(NimBLEService* svc, const char* type) {
+  NimBLECharacteristic* ota = svc->createCharacteristic(
+      OTA_CHAR_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+  ota->setCallbacks(new OtaCB());
+  NimBLECharacteristic* ver = svc->createCharacteristic(VER_CHAR_UUID, NIMBLE_PROPERTY::READ);
+  char buf[32];
+  snprintf(buf, sizeof(buf), "%s;%d", type, FW_VERSION);
+  ver->setValue(std::string(buf));
+}
+
 class NimBLEServer;
 void cfgServiceSetup(NimBLEServer* server);
 
@@ -346,8 +406,10 @@ class CfgCB : public NimBLECharacteristicCallbacks {
     c->setValue(serializeConfig());
   }
   void onWrite(NimBLECharacteristic* c) override {
+    std::string v = c->getValue();
+    if (handleOtaCommand(v)) return;
     std::lock_guard<std::mutex> lock(cfgMutex);
-    pendingCmds.push_back(c->getValue());
+    pendingCmds.push_back(v);
   }
 };
 
@@ -360,6 +422,7 @@ void cfgServiceSetup(NimBLEServer* server) {
   ch->setCallbacks(new CfgCB());
   evtChar = svc->createCharacteristic(EVT_CHAR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   evtChar->setValue(std::string("-"));
+  otaServiceSetup(svc, "fnk0104s");
   svc->start();
 }
 
@@ -394,7 +457,9 @@ void drawStatus() {
   lcd.setFont(&fonts::FreeSansBold9pt7b);
   lcd.setTextDatum(middle_left);
   lcd.setTextColor(TFT_WHITE);
-  lcd.drawString("Fjarrkontroll v6", 12, TOP_H / 2);
+  char title[32];
+  snprintf(title, sizeof(title), "Fjarrkontroll v%d", FW_VERSION);
+  lcd.drawString(title, 12, TOP_H / 2);
 
   uint16_t dot = bleConnected ? col(40, 200, 90) : col(240, 160, 30);
   const char* txt = bleConnected ? "Ansluten" : "Soker telefon...";
@@ -542,7 +607,23 @@ void processCommands() {
 
 void loop() {
   processCommands();
-  if (statusDirty) {
+  if (otaRestart) { delay(800); ESP.restart(); }
+  static uint32_t otaDrawn = 0;
+  if (otaActive && millis() - otaDrawn > 500) {
+    otaDrawn = millis();
+    wake();
+    lcd.fillRect(0, 0, SCR_W, TOP_H, col(25, 25, 30));
+    lcd.setFont(&fonts::FreeSansBold9pt7b);
+    lcd.setTextDatum(middle_left);
+    lcd.setTextColor(TFT_WHITE);
+    char t[40];
+    snprintf(t, sizeof(t), "Uppdaterar %d %%", otaSize ? (int)(otaDone * 100 / otaSize) : 0);
+    lcd.drawString(t, 12, TOP_H / 2);
+  }
+  static bool wasOta = false;
+  if (wasOta && !otaActive) statusDirty = true;   // rita om statusraden efteråt
+  wasOta = otaActive;
+  if (statusDirty && !otaActive) {
     statusDirty = false;
     drawStatus();
   }

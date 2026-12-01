@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Får öppna andra appar från bakgrunden -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Hämta ny firmware från GitHub -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Ring en kontakt från en knapp -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

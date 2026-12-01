@@ -1,9 +1,9 @@
-name: Bygg APK
+name: Bygg app och firmware
 
 on:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/build.yml']
+    paths-ignore: ['case/**', '**.md']
   workflow_dispatch:
 
 permissions:
@@ -12,9 +12,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      PLATFORMIO_BUILD_FLAGS: -DFW_VERSION=${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
+      # ---------- Android-appen ----------
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,17 +27,47 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Bygg
+      - name: Bygg appen
         working-directory: android
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Döp om
-        run: cp android/app/build/outputs/apk/release/app-release.apk fjarrkontroll.apk
+      # ---------- Firmware ----------
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Installera PlatformIO
+        run: pip install platformio esptool
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/platformio.ini', 'firmware-hand/platformio.ini') }}
+
+      - name: Bygg firmware (skärmversion och handkontroll)
+        run: |
+          (cd firmware && pio run)
+          (cd firmware-hand && pio run)
+
+      - name: Samla filer
+        run: |
+          mkdir out
+          cp android/app/build/outputs/apk/release/app-release.apk out/fjarrkontroll.apk
+          BA=$(find ~/.platformio/packages/framework-arduinoespressif32 -name boot_app0.bin | head -1)
+          for pair in "firmware:fnk0104s:fnk0104s" "firmware-hand:xiao:xiao"; do
+            IFS=: read dir env typ <<< "$pair"
+            B=$dir/.pio/build/$env
+            cp $B/firmware.bin out/firmware-$typ.bin
+            python -m esptool --chip esp32s3 merge-bin -o out/firmware-$typ-merged-0x0.bin \
+              0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 $BA 0x10000 $B/firmware.bin
+          done
+          echo "{\"version\": ${{ github.run_number }}}" > out/firmware.json
+          ls -la out
 
       - name: Publicera release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
           name: Fjärrkontroll v${{ github.run_number }}
-          files: fjarrkontroll.apk
+          files: out/*
           make_latest: true

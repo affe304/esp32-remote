@@ -28,6 +28,66 @@
 #include <mutex>
 #include <vector>
 
+// ---------- Uppdatering via Bluetooth (OTA) ----------
+#include <Update.h>
+#ifndef FW_VERSION
+#define FW_VERSION 0
+#endif
+#define OTA_CHAR_UUID "6e7f0004-8a4b-4d2c-9a1e-2b3c4d5e6f70"   // firmwaredata
+#define VER_CHAR_UUID "6e7f0005-8a4b-4d2c-9a1e-2b3c4d5e6f70"   // "typ;version"
+bool sendEvent(const char* evt);
+volatile bool otaActive = false, otaRestart = false;
+volatile size_t otaSize = 0, otaDone = 0;
+
+// Kommandon "OTA BEGIN <storlek>", "OTA END", "OTA ABORT". Returnerar true om det var ett OTA-kommando.
+bool handleOtaCommand(const std::string& v) {
+  if (v.rfind("OTA BEGIN ", 0) == 0) {
+    size_t n = strtoul(v.c_str() + 10, nullptr, 10);
+    if (otaActive) Update.abort();
+    otaDone = 0; otaSize = n;
+    otaActive = n > 0 && Update.begin(n);
+    sendEvent(otaActive ? "OTA READY" : "OTA FAIL begin");
+    return true;
+  }
+  if (v == "OTA END") {
+    bool ok = otaActive && otaDone == otaSize && Update.end(true);
+    otaActive = false;
+    sendEvent(ok ? "OTA OK" : "OTA FAIL end");
+    if (ok) otaRestart = true;
+    return true;
+  }
+  if (v == "OTA ABORT") {
+    if (otaActive) Update.abort();
+    otaActive = false;
+    return true;
+  }
+  return false;
+}
+
+class OtaCB : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* c) override {
+    if (!otaActive) return;
+    std::string v = c->getValue();
+    if (Update.write((uint8_t*)v.data(), v.size()) != v.size()) {
+      Update.abort();
+      otaActive = false;
+      sendEvent("OTA FAIL write");
+      return;
+    }
+    otaDone += v.size();
+  }
+};
+
+void otaServiceSetup(NimBLEService* svc, const char* type) {
+  NimBLECharacteristic* ota = svc->createCharacteristic(
+      OTA_CHAR_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+  ota->setCallbacks(new OtaCB());
+  NimBLECharacteristic* ver = svc->createCharacteristic(VER_CHAR_UUID, NIMBLE_PROPERTY::READ);
+  char buf[32];
+  snprintf(buf, sizeof(buf), "%s;%d", type, FW_VERSION);
+  ver->setValue(std::string(buf));
+}
+
 // ======================= INSTÄLLNINGAR =======================
 #define DEVICE_NAME      "ESP32 Fjärrkontroll"
 #define SLEEP_AFTER_MS   (10UL * 60UL * 1000UL)  // sov efter 10 min utan tryck
@@ -204,8 +264,10 @@ class CfgCB : public NimBLECharacteristicCallbacks {
     c->setValue(serializeConfig());
   }
   void onWrite(NimBLECharacteristic* c) override {
+    std::string v = c->getValue();
+    if (handleOtaCommand(v)) return;
     std::lock_guard<std::mutex> lock(cfgMutex);
-    pendingCmds.push_back(c->getValue());
+    pendingCmds.push_back(v);
   }
 };
 
@@ -233,6 +295,7 @@ void bleSetup() {
   cfg->setCallbacks(new CfgCB());
   evtChar = svc->createCharacteristic(EVT_CHAR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   evtChar->setValue(std::string("-"));
+  otaServiceSetup(svc, "xiao");
   svc->start();
 
   NimBLEAdvertising* adv = server->getAdvertising();
@@ -347,6 +410,8 @@ void setup() {
 void loop() {
   processCommands();
   uint32_t now = millis();
+  if (otaRestart) { vibrate(150); delay(600); ESP.restart(); }
+  if (otaActive) lastActivity = now;   // sov inte mitt i en uppdatering
 
   // Ny anslutning: säg hej och skicka batterinivå
   if (justConnected) {

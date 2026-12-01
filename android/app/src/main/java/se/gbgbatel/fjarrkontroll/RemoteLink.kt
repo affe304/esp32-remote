@@ -6,7 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -60,6 +65,13 @@ object RemoteLink {
     var battery by mutableStateOf(-1)
     var lastEvent by mutableStateOf("")
 
+    // Firmware i fjärrkontrollen
+    var fwInfo by mutableStateOf<String?>(null)      // "fnk0104s;8" eller null (äldre firmware)
+    var latestFw by mutableStateOf(-1)
+    var otaProgress by mutableStateOf(-1f)            // 0..1 under uppdatering
+    private var otaEvent: CompletableDeferred<String>? = null
+    private const val RELEASE = "https://github.com/affe304/esp32-remote/releases/latest/download/"
+
     fun init(ctx: Context) {
         if (::ble.isInitialized) return
         val app = ctx.applicationContext
@@ -68,8 +80,12 @@ object RemoteLink {
         actions = MediaActions(app, prefs)
         ble.onDisconnected = { connected = false; report("Fjärrkontrollen sover eller är utom räckhåll – ansluter när en knapp trycks.") }
         ble.onEvent = { evt ->
-            lastEvent = evt + "  (" + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale("sv", "SE")).format(java.util.Date()) + ")"
-            scope.launch { actions.handle(evt) }
+            if (evt.startsWith("OTA ")) {
+                otaEvent?.complete(evt)
+            } else {
+                lastEvent = evt + "  (" + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale("sv", "SE")).format(java.util.Date()) + ")"
+                scope.launch { actions.handle(evt) }
+            }
         }
     }
 
@@ -87,6 +103,7 @@ object RemoteLink {
                 ble.connect(dev)
                 try { ble.enableEvents() } catch (e: Throwable) { last = e }
                 connected = true
+                fwInfo = runCatching { ble.readVersion() }.getOrNull()
                 report(if (last == null) "Ansluten. Knapparna styrs av appen." else (last.message ?: "Ansluten"), last != null)
                 return true
             } catch (e: Throwable) { last = e }
@@ -95,6 +112,63 @@ object RemoteLink {
             report("Fjärrkontrollen sover eller är utom räckhåll – ansluter när en knapp trycks.")
         else report(last?.message ?: "Kunde inte ansluta", true)
         return false
+    }
+
+    private suspend fun download(url: String): ByteArray = withContext(Dispatchers.IO) {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = true
+        c.connectTimeout = 15_000
+        c.readTimeout = 30_000
+        try {
+            if (c.responseCode != 200) throw java.io.IOException("Hämtning misslyckades (${c.responseCode})")
+            c.inputStream.use { it.readBytes() }
+        } finally { c.disconnect() }
+    }
+
+    /** Hämtar vilken firmwareversion som är senast på GitHub. */
+    suspend fun checkLatest() {
+        latestFw = runCatching {
+            Regex("\"version\"\\s*:\\s*(\\d+)").find(String(download(RELEASE + "firmware.json")))!!.groupValues[1].toInt()
+        }.getOrDefault(-1)
+    }
+
+    /** Hämtar senaste firmware och skickar den till fjärrkontrollen över Bluetooth. */
+    suspend fun updateFirmware() {
+        val type = fwInfo?.substringBefore(';')
+        if (!connected || type == null || !ble.supportsOta) {
+            report("Fjärrkontrollen behöver flashas med sladd en gång till innan den kan uppdateras härifrån.", true)
+            return
+        }
+        try {
+            otaProgress = 0f
+            report("Hämtar firmware…")
+            val bin = download(RELEASE + "firmware-$type.bin")
+            ble.highPriority()
+            otaEvent = CompletableDeferred()
+            ble.write("OTA BEGIN ${bin.size}")
+            val begin = withTimeout(15_000) { otaEvent!!.await() }
+            if (begin != "OTA READY") throw java.io.IOException("Fjärrkontrollen svarade: $begin")
+            report("Skickar firmware till fjärrkontrollen…")
+            val chunk = (ble.mtu - 3).coerceIn(20, 240)
+            var off = 0
+            while (off < bin.size) {
+                val end = minOf(off + chunk, bin.size)
+                ble.writeOta(bin.copyOfRange(off, end))
+                off = end
+                otaProgress = off.toFloat() / bin.size
+            }
+            otaEvent = CompletableDeferred()
+            ble.write("OTA END")
+            val res = withTimeout(20_000) { otaEvent!!.await() }
+            if (res != "OTA OK") throw java.io.IOException("Fjärrkontrollen svarade: $res")
+            report("Klart! Fjärrkontrollen startar om med den nya versionen.")
+        } catch (e: Throwable) {
+            runCatching { ble.write("OTA ABORT") }
+            report("Uppdateringen misslyckades: ${e.message}. Försök igen.", true)
+        } finally {
+            otaProgress = -1f
+            otaEvent = null
+        }
     }
 
     fun startService(ctx: Context) {

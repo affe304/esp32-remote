@@ -34,6 +34,8 @@ class BleClient(private val ctx: Context) {
         val SVC: UUID = UUID.fromString("6e7f0001-8a4b-4d2c-9a1e-2b3c4d5e6f70")
         val CHR: UUID = UUID.fromString("6e7f0002-8a4b-4d2c-9a1e-2b3c4d5e6f70")
         val EVT: UUID = UUID.fromString("6e7f0003-8a4b-4d2c-9a1e-2b3c4d5e6f70")
+        val OTA: UUID = UUID.fromString("6e7f0004-8a4b-4d2c-9a1e-2b3c4d5e6f70")
+        val VER: UUID = UUID.fromString("6e7f0005-8a4b-4d2c-9a1e-2b3c4d5e6f70")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         const val NAME_PREFIX = "ESP32"
         const val EXACT_NAME = "ESP32 Fjärrkontroll"
@@ -46,6 +48,10 @@ class BleClient(private val ctx: Context) {
 
     private var gatt: BluetoothGatt? = null
     private var chr: BluetoothGattCharacteristic? = null
+    private var otaChr: BluetoothGattCharacteristic? = null
+    private var verChr: BluetoothGattCharacteristic? = null
+    var mtu: Int = 23
+        private set
 
     @Volatile private var pending: CancellableContinuation<Any?>? = null
 
@@ -203,16 +209,52 @@ class BleClient(private val ctx: Context) {
             gatt = device.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE)
             gatt != null
         }
-        runCatching { op(5_000) { gatt!!.requestMtu(185) } }
+        mtu = (runCatching { op(5_000) { gatt!!.requestMtu(247) } }.getOrNull() as? Int) ?: 23
         refreshCache(gatt!!)
         kotlinx.coroutines.delay(300)
         val ok = op(10_000) { gatt!!.discoverServices() } as Boolean
         if (!ok) throw IOException("Kunde inte läsa fjärrkontrollens tjänster")
+        otaChr = gatt!!.getService(SVC)?.getCharacteristic(OTA)
+        verChr = gatt!!.getService(SVC)?.getCharacteristic(VER)
         chr = gatt!!.getService(SVC)?.getCharacteristic(CHR)
         if (chr == null) {
             closeInternal()
             throw IOException("${device.name ?: "Enheten"} saknar inställningstjänsten. Är firmware v3 flashad?")
         }
+    }
+
+    /** "typ;version", t.ex. "fnk0104s;8". null = firmware utan uppdateringsstöd. */
+    suspend fun readVersion(): String? = mutex.withLock {
+        val g = gatt ?: return@withLock null
+        val c = verChr ?: return@withLock null
+        val v = op { g.readCharacteristic(c) } as ByteArray
+        String(v, Charsets.UTF_8)
+    }
+
+    val supportsOta: Boolean get() = otaChr != null
+
+    fun highPriority() {
+        runCatching { gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
+    }
+
+    /** Skickar en bit firmware (med kvittens, så att inget tappas). */
+    suspend fun writeOta(bytes: ByteArray) = mutex.withLock {
+        val g = gatt ?: throw IOException("Inte ansluten")
+        val c = otaChr ?: throw IOException("Fjärrkontrollen saknar uppdateringsstöd")
+        op(15_000) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeCharacteristic(c, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
+                    BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                run {
+                    c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    c.value = bytes
+                    g.writeCharacteristic(c)
+                }
+            }
+        }
+        Unit
     }
 
     suspend fun read(): String = mutex.withLock {
@@ -244,6 +286,8 @@ class BleClient(private val ctx: Context) {
 
     private fun closeInternal() {
         chr = null
+        otaChr = null
+        verChr = null
         gatt?.let { runCatching { it.disconnect() }; runCatching { it.close() } }
         gatt = null
     }

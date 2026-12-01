@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -165,6 +166,8 @@ fun App() {
         }
     }
 
+    LaunchedEffect(Unit) { link.checkLatest() }
+
     LaunchedEffect(link.connected) {
         if (link.connected) {
             try {
@@ -241,6 +244,8 @@ fun App() {
                 }
             }
         }
+
+        item { FirmwareCard(scope) }
 
         item { DevicePreview(buttons) }
 
@@ -527,6 +532,49 @@ fun ChoiceDialog(title: String, options: List<String>, onDismiss: () -> Unit, on
                     Text(o, fontSize = 17.sp, modifier = Modifier.fillMaxWidth().clickable { onPick(k) }.padding(vertical = 12.dp))
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Avbryt") }
+            }
+        }
+    }
+}
+
+@Composable
+fun FirmwareCard(scope: kotlinx.coroutines.CoroutineScope) {
+    val link = RemoteLink
+    val info = link.fwInfo
+    val type = info?.substringBefore(';')
+    val ver = info?.substringAfter(';')?.toIntOrNull()
+    val typeName = when (type) {
+        "fnk0104s" -> "Skärmversion (FNK0104S)"
+        "xiao" -> "Handkontroll (XIAO)"
+        null -> "okänd"
+        else -> type
+    }
+    val updating = link.otaProgress >= 0f
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Fjärrkontrollens programvara", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            when {
+                !link.connected -> Text("Anslut för att se versionen.", fontSize = 14.sp)
+                info == null -> Text(
+                    "Den här firmwaren kan inte uppdateras från appen. Flasha den senaste med sladd en gång, sedan går det härifrån.",
+                    fontSize = 14.sp
+                )
+                else -> Text("$typeName, version ${ver ?: "?"}", fontSize = 14.sp)
+            }
+            if (link.latestFw > 0) Text("Senaste på GitHub: version ${link.latestFw}", fontSize = 14.sp)
+            if (updating) {
+                LinearProgressIndicator(progress = { link.otaProgress }, modifier = Modifier.fillMaxWidth().height(8.dp))
+                Text("${(link.otaProgress * 100).toInt()} %  – håll telefonen nära och appen öppen", fontSize = 13.sp)
+            }
+            Button(
+                onClick = { scope.launch { link.updateFirmware() } },
+                enabled = link.connected && info != null && !updating,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text(
+                    if (ver != null && link.latestFw > 0 && ver >= link.latestFw) "Senaste versionen – installera igen"
+                    else "Uppdatera fjärrkontrollen"
+                )
             }
         }
     }
