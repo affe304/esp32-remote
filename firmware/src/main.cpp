@@ -394,7 +394,7 @@ void drawStatus() {
   lcd.setFont(&fonts::FreeSansBold9pt7b);
   lcd.setTextDatum(middle_left);
   lcd.setTextColor(TFT_WHITE);
-  lcd.drawString("Fjarrkontroll", 12, TOP_H / 2);
+  lcd.drawString("Fjarrkontroll v6", 12, TOP_H / 2);
 
   uint16_t dot = bleConnected ? col(40, 200, 90) : col(240, 160, 30);
   const char* txt = bleConnected ? "Ansluten" : "Soker telefon...";
