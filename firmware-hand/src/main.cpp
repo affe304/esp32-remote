@@ -5,7 +5,7 @@
  * Play-knappen som på hörlurar: 1 tryck = play/paus, 2 snabba = nästa, 3 snabba = föregående.
  * - Är Fjärrkontroll-appen ansluten skickas knapptrycken till den (B1–B5, PLAY),
  *   annars fungerar kontrollen som Bluetooth-tangentbord (reservläge).
- * - Volym går alltid direkt som mediatangent. Håll inne för att upprepa.
+ * - Volym skickas till appen (VOLUP/VOLDN), annars som mediatangent. Håll inne för att upprepa.
  * - Sover efter SLEEP_AFTER_MS utan tryck. Valfri knapp väcker, och det trycket utförs.
  * - Kort vibration + pip vid tryck, två vibrationer när den har anslutit.
  * - Skickar batterinivå till appen ("BAT 57"), varnar med pip vid lågt batteri.
@@ -255,9 +255,9 @@ void doPress(int id) {
   } else if (id == 101) {          // föregående (trippelklick på play)
     if (!sendEvent("PREV")) sendMedia(USAGE_PREV);
   } else if (id == BVOLDN) {
-    sendMedia(USAGE_VOLDN);
+    if (!sendEvent("VOLDN")) sendMedia(USAGE_VOLDN);
   } else if (id == BVOLUP) {
-    sendMedia(USAGE_VOLUP);
+    if (!sendEvent("VOLUP")) sendMedia(USAGE_VOLUP);
   }
 }
 

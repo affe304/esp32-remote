@@ -82,6 +82,8 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             evt == "PLAY" -> playPause()
             evt == "NEXT" -> skip(true)
             evt == "PREV" -> skip(false)
+            evt == "VOLUP" -> volume(true)
+            evt == "VOLDN" -> volume(false)
             evt.startsWith("BAT ") -> battery(evt.substring(4).trim().toIntOrNull())
         }
     }
@@ -135,6 +137,15 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (pct == null) return
         RemoteLink.battery = pct
         if (pct <= 15) speak("Fjärrkontrollens batteri är lågt, $pct procent. Sätt den på laddning.")
+    }
+
+    /** Ändrar medievolymen ett steg och spelar telefonens volymljud. */
+    fun volume(up: Boolean) {
+        audio.adjustStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+            AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND
+        )
     }
 
     private fun target(): MediaController? =

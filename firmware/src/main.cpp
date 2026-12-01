@@ -379,7 +379,7 @@ void pressQuick(int i) {
 }
 
 void pressMedia(int i) {
-  static const char* evts[5] = {"PREV", "PLAY", "NEXT", nullptr, nullptr};  // volym går alltid direkt
+  static const char* evts[5] = {"PREV", "PLAY", "NEXT", "VOLDN", "VOLUP"};
   if (evts[i] && sendEvent(evts[i])) return;
   sendMedia(mediaUsage[i]);
 }
