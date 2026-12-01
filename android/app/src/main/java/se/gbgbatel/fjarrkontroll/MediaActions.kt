@@ -125,7 +125,16 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (uri == null || a.param.isBlank()) { speak("Länken saknas"); return }
         val intent = Intent(Intent.ACTION_VIEW, uri)
         val pkg = ctx.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
-        RemoteLink.scope.launch { openAndPlay(pkg, intent, a.name.ifBlank { pkg?.let { appName(it) } ?: "Länk" }) }
+        val playUri = spotifyUri(a.param.trim())?.let { Uri.parse(it) } ?: uri
+        RemoteLink.scope.launch { openAndPlay(pkg, intent, a.name.ifBlank { pkg?.let { appName(it) } ?: "Länk" }, playUri) }
+    }
+
+    /** https://open.spotify.com/playlist/ID?si=… -> spotify:playlist:ID (Spotify spelar sådana direkt). */
+    private fun spotifyUri(link: String): String? {
+        if (link.startsWith("spotify:")) return link
+        val m = Regex("open\\.spotify\\.com/(?:intl-[a-z]+/)?(playlist|album|track|artist|episode|show)/([A-Za-z0-9]+)").find(link)
+            ?: return null
+        return "spotify:${m.groupValues[1]}:${m.groupValues[2]}"
     }
 
     private fun nowPlaying() {
@@ -207,7 +216,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     /** Pausa annat, öppna appen (eller länken), starta uppspelning, läs upp. */
-    private suspend fun openAndPlay(pkg: String?, intent: Intent?, name: String) {
+    private suspend fun openAndPlay(pkg: String?, intent: Intent?, name: String, playUri: Uri? = null) {
         if (pkg == null && intent == null) return
 
         // Samma app igen och den spelar redan: läs bara upp vad som spelas.
@@ -236,7 +245,12 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             delay(400)
             val c = controllerFor(pkg)
             if (c != null) {
-                if (!isPlaying(c)) c.transportControls.play()
+                if (playUri != null) {
+                    // Be appen spela just den här länken (spellista, album, bok …)
+                    c.transportControls.playFromUri(playUri, android.os.Bundle())
+                    delay(3000)
+                    if (!isPlaying(controllerFor(pkg))) controllerFor(pkg)?.transportControls?.play()
+                } else if (!isPlaying(c)) c.transportControls.play()
                 started = true
                 break
             }
