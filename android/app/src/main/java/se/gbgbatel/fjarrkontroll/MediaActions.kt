@@ -182,9 +182,28 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         try { ctx.startActivity(i) } catch (_: Exception) { speak("Kunde inte ringa") }
     }
 
+    /** Startar telefonens röstassistent. Provar flera sätt, eftersom telefoner skiljer sig åt. */
     private fun voice() {
-        val i = Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { ctx.startActivity(i) } catch (_: Exception) { speak("Röstassistenten finns inte") }
+        val google = "com.google.android.googlequicksearchbox"
+        val tries = listOf(
+            "Assistent" to Intent(Intent.ACTION_ASSIST),
+            "Röstkommando" to Intent(Intent.ACTION_VOICE_COMMAND),
+            "Google röst" to Intent(android.speech.RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE).setPackage(google),
+            "Google röst 2" to Intent(Intent.ACTION_VOICE_COMMAND).setPackage(google),
+            "Gemini" to (ctx.packageManager.getLaunchIntentForPackage("com.google.android.apps.bard") ?: Intent()),
+        )
+        controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
+        for ((name, i) in tries) {
+            if (i.action == null && i.component == null) continue
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                ctx.startActivity(i)
+                RemoteLink.report("Röstassistent startad ($name)")
+                return
+            } catch (_: Exception) { }
+        }
+        RemoteLink.report("Ingen röstassistent kunde startas. Är Google-assistenten eller Gemini påslagen?", true)
+        speak("Röstassistenten kunde inte startas")
     }
 
     /** Pausa annat, öppna appen (eller länken), starta uppspelning, läs upp. */
