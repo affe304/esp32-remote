@@ -118,7 +118,11 @@ fun App() {
     val scope = rememberCoroutineScope()
     val link = RemoteLink
     val buttons = remember { mutableStateListOf(*DEFAULTS.toTypedArray()) }
-    val pkgs = remember { mutableStateListOf<String?>(*Array(5) { link.prefs.pkg(it) }) }
+    val acts = remember { mutableStateListOf(*Array(5) { link.prefs.action(it) }) }
+    var typePickerFor by remember { mutableStateOf(-1) }
+    var linkFor by remember { mutableStateOf(-1) }
+    var choiceFor by remember { mutableStateOf<Pair<Int, ActionType>?>(null) }
+    var contactFor by remember { mutableStateOf(-1) }
     var speech by remember { mutableStateOf(link.prefs.speech) }
     var serviceOn by remember { mutableStateOf(link.prefs.serviceOn) }
     var pickerFor by remember { mutableStateOf(-1) }
@@ -168,6 +172,8 @@ fun App() {
             } catch (e: Throwable) { link.report("Kunde inte läsa knapparna: ${e.message}", true) }
         }
     }
+
+    fun appName(pkg: String) = apps.firstOrNull { it.pkg == pkg }?.label ?: link.actions.appName(pkg)
 
     fun saveButton(i: Int) = scope.launch {
         try { link.ble.write("SET ${i + 1};${buttons[i].toLine()}"); link.report("Knapp ${i + 1} sparad.") }
@@ -241,10 +247,11 @@ fun App() {
             ButtonCard(
                 index = i,
                 b = buttons[i],
-                appLabel = pkgs[i]?.let { p -> apps.firstOrNull { it.pkg == p }?.label ?: p },
+                actionText = acts[i].describe(::appName),
+                hasAction = acts[i].type != ActionType.NONE,
                 connected = link.connected,
                 onChange = { buttons[i] = it },
-                onPickApp = { pickerFor = i },
+                onPickAction = { typePickerFor = i },
                 onTest = { scope.launch { link.actions.selectButton(i) } },
                 onSave = { saveButton(i) }
             )
@@ -264,20 +271,82 @@ fun App() {
             ) { Text("Spara namn och färger på fjärrkontrollen") }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Valet av app sparas direkt i telefonen. Namn och färger visas på fjärrkontrollens skärm.",
+                "Knapparnas funktion sparas direkt i telefonen. Namn och färger visas på fjärrkontrollens skärm.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
+        }
+    }
+
+    fun assign(i: Int, a: ButtonAction) {
+        acts[i] = a
+        link.prefs.setAction(i, a)
+        buttons[i] = buttons[i].copy(label = a.suggestedLabel(::appName))
+        if (link.connected) saveButton(i)
+    }
+
+    val callPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) link.report("Utan behörighet att ringa fungerar inte knappen.", true)
+    }
+    val contactLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val i = contactFor
+        contactFor = -1
+        val uri = res.data?.data ?: return@rememberLauncherForActivityResult
+        if (i < 0) return@rememberLauncherForActivityResult
+        val proj = arrayOf(
+            android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
+            android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+        )
+        ctx.contentResolver.query(uri, proj, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                assign(i, ButtonAction(ActionType.CALL, c.getString(0) ?: "", c.getString(1) ?: ""))
+                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED)
+                    callPermLauncher.launch(Manifest.permission.CALL_PHONE)
+            }
+        }
+    }
+
+    if (typePickerFor >= 0) {
+        ActionTypePicker(onDismiss = { typePickerFor = -1 }) { type ->
+            val i = typePickerFor
+            typePickerFor = -1
+            when (type) {
+                ActionType.APP -> pickerFor = i
+                ActionType.LINK -> linkFor = i
+                ActionType.SLEEP, ActionType.SEEK_FWD, ActionType.SEEK_BACK -> choiceFor = i to type
+                ActionType.CALL -> {
+                    contactFor = i
+                    contactLauncher.launch(
+                        Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                    )
+                }
+                else -> assign(i, ButtonAction(type))
+            }
         }
     }
 
     if (pickerFor >= 0) {
         AppPicker(apps, onDismiss = { pickerFor = -1 }) { entry ->
             val i = pickerFor
-            pkgs[i] = entry.pkg
-            link.prefs.setPkg(i, entry.pkg)
-            buttons[i] = buttons[i].copy(label = cleanLabel(entry.label))
             pickerFor = -1
-            if (link.connected) saveButton(i)
+            assign(i, ButtonAction(ActionType.APP, entry.pkg))
+        }
+    }
+
+    if (linkFor >= 0) {
+        val cur = acts[linkFor].takeIf { it.type == ActionType.LINK }
+        LinkDialog(cur?.param ?: "", cur?.name ?: "", onDismiss = { linkFor = -1 }) { url, name ->
+            val i = linkFor
+            linkFor = -1
+            assign(i, ButtonAction(ActionType.LINK, url, name))
+        }
+    }
+
+    choiceFor?.let { (i, type) ->
+        val opts = if (type == ActionType.SLEEP) listOf(10, 15, 30, 45, 60, 90) else listOf(10, 15, 30, 60)
+        val unit = if (type == ActionType.SLEEP) "minuter" else "sekunder"
+        ChoiceDialog(type.title, opts.map { "$it $unit" }, onDismiss = { choiceFor = null }) { k ->
+            choiceFor = null
+            assign(i, ButtonAction(type, opts[k].toString()))
         }
     }
 }
@@ -319,10 +388,11 @@ fun DevicePreview(buttons: List<QuickButton>) {
 fun ButtonCard(
     index: Int,
     b: QuickButton,
-    appLabel: String?,
+    actionText: String,
+    hasAction: Boolean,
     connected: Boolean,
     onChange: (QuickButton) -> Unit,
-    onPickApp: () -> Unit,
+    onPickAction: () -> Unit,
     onTest: () -> Unit,
     onSave: () -> Unit,
 ) {
@@ -342,8 +412,8 @@ fun ButtonCard(
                 )
             }
 
-            OutlinedButton(onClick = onPickApp, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-                Text("App: ${appLabel ?: "ingen vald"}", modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = onPickAction, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                Text(actionText, modifier = Modifier.weight(1f))
                 Text("▾")
             }
 
@@ -359,7 +429,7 @@ fun ButtonCard(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onTest, enabled = appLabel != null, modifier = Modifier.weight(1f).height(46.dp)) { Text("Testa") }
+                OutlinedButton(onClick = onTest, enabled = hasAction, modifier = Modifier.weight(1f).height(46.dp)) { Text("Testa") }
                 Button(onClick = onSave, enabled = connected, modifier = Modifier.weight(1f).height(46.dp)) { Text("Spara") }
             }
         }
@@ -392,6 +462,68 @@ fun AppPicker(apps: List<AppEntry>, onDismiss: () -> Unit, onPick: (AppEntry) ->
                             Text(a.label, fontSize = 17.sp, modifier = Modifier.padding(start = 12.dp))
                         }
                     }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Avbryt") }
+            }
+        }
+    }
+}
+
+@Composable
+fun ActionTypePicker(onDismiss: () -> Unit, onPick: (ActionType) -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Vad ska knappen göra?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.weight(1f, fill = false)) {
+                    items(ActionType.values().toList()) { t ->
+                        Column(Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp)) {
+                            Text(t.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text(t.hint, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                        }
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Avbryt") }
+            }
+        }
+    }
+}
+
+@Composable
+fun LinkDialog(url0: String, name0: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+    var url by remember { mutableStateOf(url0) }
+    var name by remember { mutableStateOf(name0) }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Bok, spellista eller länk", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "I Storytel eller Spotify: tryck Dela → Kopiera länk, och klistra in här.",
+                    fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                OutlinedTextField(value = url, onValueChange = { url = it.trim() }, label = { Text("Länk") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Namn som läses upp") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.align(Alignment.End)) {
+                    TextButton(onClick = onDismiss) { Text("Avbryt") }
+                    Button(onClick = { onSave(url, name.trim()) }, enabled = url.isNotBlank()) { Text("Spara") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChoiceDialog(title: String, options: List<String>, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                options.forEachIndexed { k, o ->
+                    Text(o, fontSize = 17.sp, modifier = Modifier.fillMaxWidth().clickable { onPick(k) }.padding(vertical = 12.dp))
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Avbryt") }
             }

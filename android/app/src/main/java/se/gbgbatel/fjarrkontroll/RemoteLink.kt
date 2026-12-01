@@ -18,6 +18,17 @@ class AppPrefs(ctx: Context) {
     fun pkg(i: Int): String? = p.getString("pkg$i", null)
     fun setPkg(i: Int, pkg: String?) = p.edit().putString("pkg$i", pkg).apply()
 
+    /** Knappens funktion. Äldre inställningar (bara app) räknas som "Öppna app". */
+    fun action(i: Int): ButtonAction =
+        ButtonAction.parse(p.getString("act$i", null))
+            ?: pkg(i)?.let { ButtonAction(ActionType.APP, it) }
+            ?: ButtonAction(ActionType.NONE)
+
+    fun setAction(i: Int, a: ButtonAction) {
+        p.edit().putString("act$i", a.serialize()).apply()
+        if (a.type == ActionType.APP) setPkg(i, a.param)
+    }
+
     var speech: Boolean
         get() = p.getBoolean("speech", true)
         set(v) = p.edit().putBoolean("speech", v).apply()

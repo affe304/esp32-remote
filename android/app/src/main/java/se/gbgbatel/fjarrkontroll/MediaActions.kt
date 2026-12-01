@@ -10,8 +10,15 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.speech.tts.TextToSpeech
 import android.view.KeyEvent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.BatteryManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -88,28 +95,121 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
     }
 
-    /** Snabbvalsknapp: pausa annat, öppna appen, starta uppspelning, läs upp. */
+    private var sleepJob: Job? = null
+
+    /** Snabbvalsknapp: utför den funktion som valts för knappen. */
     suspend fun selectButton(i: Int) {
         if (i !in 0..4) return
-        val pkg = prefs.pkg(i)
-        if (pkg == null) { speak("Knapp ${i + 1} har ingen app vald"); return }
-        val name = appName(pkg)
+        val a = prefs.action(i)
+        when (a.type) {
+            ActionType.APP ->
+                if (a.param.isBlank()) speak("Knapp ${i + 1} har ingen app vald") else openAndPlay(a.param, null, appName(a.param))
+            ActionType.LINK -> openLink(a)
+            ActionType.NOW_PLAYING -> nowPlaying()
+            ActionType.TIME -> speakTime()
+            ActionType.BATTERY -> speakBattery()
+            ActionType.SLEEP -> toggleSleep(a.param.toIntOrNull() ?: 30)
+            ActionType.SEEK_FWD -> seek((a.param.toIntOrNull() ?: 30) * 1000L)
+            ActionType.SEEK_BACK -> seek(-(a.param.toIntOrNull() ?: 30) * 1000L)
+            ActionType.PLAY_PAUSE -> playPause()
+            ActionType.NEXT -> skip(true)
+            ActionType.PREV -> skip(false)
+            ActionType.CALL -> call(a)
+            ActionType.VOICE -> voice()
+            ActionType.NONE -> speak("Knapp ${i + 1} har ingen funktion")
+        }
+    }
+
+    private fun openLink(a: ButtonAction) {
+        val uri = runCatching { Uri.parse(a.param.trim()) }.getOrNull()
+        if (uri == null || a.param.isBlank()) { speak("Länken saknas"); return }
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+        val pkg = ctx.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
+        RemoteLink.scope.launch { openAndPlay(pkg, intent, a.name.ifBlank { pkg?.let { appName(it) } ?: "Länk" }) }
+    }
+
+    private fun nowPlaying() {
+        val c = target()
+        if (c == null) { speak("Inget spelas just nu"); return }
+        val state = if (isPlaying(c)) "" else "Pausad. "
+        speak("$state${appName(c.packageName)}. ${title(c) ?: ""}")
+    }
+
+    private fun speakTime() {
+        val sv = Locale("sv", "SE")
+        val now = Date()
+        val time = SimpleDateFormat("HH:mm", sv).format(now)
+        val day = SimpleDateFormat("EEEE d MMMM", sv).format(now)
+        speak("Klockan är $time. $day.")
+    }
+
+    private fun speakBattery() {
+        val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val phone = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val remote = RemoteLink.battery
+        speak("Telefonen $phone procent." + if (remote >= 0) " Fjärrkontrollen $remote procent." else "")
+    }
+
+    private fun toggleSleep(minutes: Int) {
+        if (sleepJob?.isActive == true) {
+            sleepJob?.cancel(); sleepJob = null
+            speak("Sovtimern är avstängd")
+            return
+        }
+        speak("Sovtimer $minutes minuter")
+        sleepJob = RemoteLink.scope.launch {
+            delay(minutes * 60_000L)
+            controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
+            sleepJob = null
+        }
+    }
+
+    private fun seek(deltaMs: Long) {
+        val c = target() ?: return
+        val pos = c.playbackState?.position ?: return
+        c.transportControls.seekTo((pos + deltaMs).coerceAtLeast(0))
+    }
+
+    private fun call(a: ButtonAction) {
+        if (a.param.isBlank()) { speak("Inget nummer valt"); return }
+        if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            speak("Appen saknar behörighet att ringa"); return
+        }
+        speak("Ringer ${a.name.ifBlank { a.param }}")
+        controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
+        val i = Intent(Intent.ACTION_CALL, Uri.parse("tel:" + a.param.filter { it.isDigit() || it == '+' }))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { ctx.startActivity(i) } catch (_: Exception) { speak("Kunde inte ringa") }
+    }
+
+    private fun voice() {
+        val i = Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { ctx.startActivity(i) } catch (_: Exception) { speak("Röstassistenten finns inte") }
+    }
+
+    /** Pausa annat, öppna appen (eller länken), starta uppspelning, läs upp. */
+    private suspend fun openAndPlay(pkg: String?, intent: Intent?, name: String) {
+        if (pkg == null && intent == null) return
 
         // Samma app igen och den spelar redan: läs bara upp vad som spelas.
         val existing = controllerFor(pkg)
-        if (prefs.currentPkg == pkg && isPlaying(existing)) {
+        if (intent == null && prefs.currentPkg == pkg && isPlaying(existing)) {
             speak("$name. ${title(existing) ?: ""}")
             return
         }
 
         controllers().filter { it.packageName != pkg && isPlaying(it) }.forEach { it.transportControls.pause() }
-        prefs.currentPkg = pkg
+        if (pkg != null) prefs.currentPkg = pkg
         speak(name)
 
-        ctx.packageManager.getLaunchIntentForPackage(pkg)?.let {
+        val launch = intent ?: pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
+        launch?.let {
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            try { ctx.startActivity(it) } catch (_: Exception) {}
+            try { ctx.startActivity(it) } catch (_: Exception) { speak("Kunde inte öppna") }
         }
+        if (pkg == null) return
+        // En länk laddar ofta en ny bok/spellista – ge appen tid innan play.
+        if (intent != null) delay(2500)
 
         // Vänta tills appen har en mediesession och starta uppspelningen.
         var started = false
