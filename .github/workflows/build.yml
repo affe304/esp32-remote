@@ -37,7 +37,7 @@ jobs:
           python-version: '3.12'
 
       - name: Installera PlatformIO
-        run: pip install platformio esptool
+        run: pip install platformio "click<8.2"
 
       - uses: actions/cache@v4
         with:
@@ -58,7 +58,7 @@ jobs:
             IFS=: read dir env typ <<< "$pair"
             B=$dir/.pio/build/$env
             cp $B/firmware.bin out/firmware-$typ.bin
-            python -m esptool --chip esp32s3 merge-bin -o out/firmware-$typ-merged-0x0.bin \
+            python ~/.platformio/packages/tool-esptoolpy/esptool.py --chip esp32s3 merge-bin -o out/firmware-$typ-merged-0x0.bin \
               0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 $BA 0x10000 $B/firmware.bin
           done
           echo "{\"version\": ${{ github.run_number }}}" > out/firmware.json
