@@ -8,13 +8,13 @@ from shapely.geometry import Point, LineString, box
 from shapely.ops import unary_union
 
 OUT = "out"
-HEAD_R = 32.0
+HEAD_R = 36.0
 TAIL_W = 34.0
 TAIL_END = 152.0
 TRACE = 0.4          # spårbredd
 CLR = 0.25           # minsta avstånd koppar-koppar (DRC)
 EDGE = 0.5           # minsta avstånd koppar-kant
-VIA_D, VIA_HOLE = 0.7, 0.35
+VIA_D, VIA_HOLE = 0.6, 0.3
 
 pads = []      # dict(name, x, y, d, hole, net, layers, shape)
 tracks = []    # dict(pts, w, layer, net)
@@ -57,14 +57,17 @@ def axial(ref, x1, y1, x2, y2, n1, n2, label, d=1.6, hole=0.8):
     silk_lines.append(([(x1, y1), (x2, y2)], 0.15))
     mx, my = (x1 + x2) / 2, (y1 + y2) / 2
     horiz = abs(x2 - x1) > abs(y2 - y1)
-    silk_text.append((label, mx, my + (-1.9 if horiz else 0), 1.3, "c"))
+    if label:
+        silk_text.append((label, mx, my + (-1.9 if horiz else 0), 1.3, "c"))
 
 
 # ---------- Placering ----------
 S = {}
 S["PLAY"] = switch("SW6", 0, 0, "PLAY", "TR", "PLAY")
-S["VUP"] = switch("SW7", 0, -20, "VOLUP", "BL", "VOL+")
-S["VDN"] = switch("SW8", 0, 20, "VOLDN", "BL", "VOL-")
+S["VUP"] = switch("SW7", 0, -20, "VUPR", "BL", "VOL+")
+S["VDN"] = switch("SW8", 0, 20, "VOL", "BL", "VOL-")
+S["PREV"] = switch("SW9", -20, 0, "TRACK", "BR", "|<<")
+S["NEXT"] = switch("SW10", 20, 0, "NEXTR", "BL", ">>|")
 APP_Y = [44, 63, 82, 101, 120]
 for k, y in enumerate(APP_Y):
     S[f"B{k+1}"] = switch(f"SW{k+1}", 0, y, f"B{k+1}", "TR", str(k + 1))
@@ -75,116 +78,142 @@ right_pins = ["D0", "D1", "D2", "D3", "D4", "D5", "D6"]       # nerifrån och up
 left_pins = ["5V", "GND", "3V3", "D10", "D9", "D8", "D7"]
 XIAO = {}
 net_of_pin = {"D0": "B1", "D1": "B2", "D2": "B3", "D3": "B4", "D4": "B5", "D5": "PLAY", "D6": "VIBG",
-              "D7": "BUZ", "D8": "VOLDN", "D9": "VOLUP", "D10": "BATS", "3V3": "3V3", "GND": "GND", "5V": "NC_5V"}
+              "D7": "BUZ", "D8": "VOL", "D9": "TRACK", "D10": "BATS", "3V3": "3V3", "GND": "GND", "5V": "NC_5V"}
 for i in range(7):
     y = XC + 7.62 - i * 2.54
     for side, names, x in (("R", right_pins, 7.62), ("L", left_pins, -7.62)):
-        p = names[i]
-        XIAO[p] = (x, y)
-        pad(f"U1.{p}", x, y, net_of_pin[p], d=1.7, hole=1.0, shape="square" if p in ("D0",) else "round")
-        silk_text.append((p, x + (2.6 if side == "R" else -2.6), y, 1.0, "c"))
+        pn = names[i]
+        XIAO[pn] = (x, y)
+        pad(f"U1.{pn}", x, y, net_of_pin[pn], d=1.7, hole=1.0, shape="square" if pn == "D0" else "round")
+        silk_text.append((pn, x + (2.6 if side == "R" else -2.6), y, 1.0, "c"))
 silk_lines.append(([(-8.9, 131.0), (8.9, 131.0), (8.9, 152.0), (-8.9, 152.0), (-8.9, 131.0)], 0.15))
 silk_text.append(("XIAO ESP32-S3", 0, 137.0, 1.5, "c"))
 silk_text.append(("USB-C", 0, 149.5, 1.3, "c"))
 
-# Vibration: R3 (grind), Q1 2N7000 (S-G-D), D1 1N4148 över motorn
-axial("R3", 13.0, 9.5, 23.16, 9.5, "VIBG", "GATE", "R3 100")
-Q = {"S": (25.5, 6.96), "G": (25.5, 9.5), "D": (25.5, 12.04)}
+# --- Komponentkolumn längs svansens vänsterkant (x = -15.4) ---
+CX = -15.4
+pad("BAT+", CX, 37.5, "BATP", d=2.0, hole=1.0)
+silk_text.append(("BAT+", CX - 0.2, 34.9, 1.0, "c"))
+axial("R1", CX, 41.0, CX, 51.16, "BATP", "BATS", "")
+axial("R2", CX, 54.0, CX, 64.16, "BATS", "GND", "")
+axial("R5", CX, 67.0, CX, 77.16, "VOL", "3V3", "")
+axial("R7", CX, 80.0, CX, 90.16, "TRACK", "3V3", "")
+axial("R4", CX, 93.0, CX, 103.16, "BUZ", "BUZR", "")
+pad("BZ+", CX, 106.6, "BUZR", d=2.0, hole=1.0)
+pad("BZ-", CX, 109.8, "GND", d=2.0, hole=1.0)
+for ref, yy, val in (("R1", 46.1, "220k"), ("R2", 59.1, "220k"), ("R5", 72.1, "10k"), ("R7", 85.1, "10k"), ("R4", 98.1, "100")):
+    silk_text.append((ref, CX - 0.1, yy - 1.6, 0.9, "c"))
+    silk_text.append((val, CX - 0.1, yy + 1.4, 0.8, "c"))
+silk_text.append(("BZ+", CX, 112.6, 0.9, "c"))
+silk_text.append(("BZ-", CX, 114.0, 0.9, "c"))
+
+# --- Volymstege: VOL- direkt, VOL+ via R6 1,5k (huvudets vänstra del) ---
+axial("R6", -10.0, 7.0, -10.0, 17.16, "VUPR", "VOL", "")
+silk_text.append(("R6 1k5", -12.6, 12.0, 0.9, "c"))
+
+# --- Spårbytesstege: PREV direkt, NEXT via R8 1,5k ---
+axial("R8", 17.5, 8.5, 17.5, 18.66, "NEXTR", "TRACK", "")
+silk_text.append(("R8 1k5", 20.0, 13.6, 0.9, "c"))
+
+# --- Vibration (övre högra delen) ---
+axial("R3", 13.0, -13.0, 23.16, -13.0, "VIBG", "GATE", "R3 100")
+Q = {"S": (25.5, -15.54), "G": (25.5, -13.0), "D": (25.5, -10.46)}
 pad("Q1.S", *Q["S"], "GND", d=1.5, hole=0.8)
 pad("Q1.G", *Q["G"], "GATE", d=1.5, hole=0.8)
 pad("Q1.D", *Q["D"], "VIBN", d=1.5, hole=0.8)
-silk_text.append(("Q1", 28.3, 9.5, 1.3, "c"))
-silk_text.append(("S", 23.9, 6.96, 0.9, "c"))
-silk_text.append(("D", 23.9, 12.04, 0.9, "c"))
-axial("D1", 14.38, 15.5, 22.0, 15.5, "3V3", "VIBN", "D1 1N4148")
-silk_lines.append(([(15.6, 14.6), (15.6, 16.4)], 0.3))   # katodring
-pad("VIB+", 14.38, 19.5, "3V3", d=2.0, hole=1.0)
-pad("VIB-", 22.0, 19.5, "VIBN", d=2.0, hole=1.0)
-silk_text.append(("VIB+", 14.38, 21.9, 1.1, "c"))
-silk_text.append(("VIB-", 22.0, 21.9, 1.1, "c"))
-
-# Summer: R4 + lödpunkter
-axial("R4", -10.0, -0.66, -10.0, 9.5, "BUZR", "BUZ", "R4")
-silk_text.append(("100", -8.3, 4.4, 1.0, "c"))
-pad("BZ+", -17.0, -0.66, "BUZR", d=2.0, hole=1.0)
-pad("BZ-", -17.0, 3.0, "GND", d=2.0, hole=1.0)
-silk_text.append(("BZ+", -20.0, -0.66, 1.1, "c"))
-silk_text.append(("BZ-", -20.0, 3.0, 1.1, "c"))
-
-# Batterimätning: R1 (BAT+ -> mitt), R2 (mitt -> GND)
-axial("R1", -22.0, 2.34, -22.0, 12.5, "BATP", "BATS", "R1")
-axial("R2", -18.0, 12.5, -18.0, 22.66, "BATS", "GND", "R2")
-silk_text.append(("220k", -25.0, 7.4, 1.0, "c"))
-silk_text.append(("220k", -15.6, 17.6, 1.0, "c"))
-pad("BAT+", -22.0, -4.0, "BATP", d=2.2, hole=1.1)
-silk_text.append(("BAT+", -22.0, -6.6, 1.2, "c"))
+silk_text.append(("Q1", 28.2, -13.0, 1.2, "c"))
+silk_text.append(("S", 27.6, -16.4, 0.8, "c"))
+silk_text.append(("D", 27.6, -9.6, 0.8, "c"))
+axial("D1", 15.0, -8.5, 22.62, -8.5, "3V3", "VIBN", "D1")
+silk_lines.append(([(16.2, -9.4), (16.2, -7.6)], 0.3))   # katodring
+pad("VIB+", 15.0, -19.0, "3V3", d=2.0, hole=1.0)
+pad("VIB-", 29.0, -8.5, "VIBN", d=2.0, hole=1.0)
+silk_text.append(("VIB+", 15.0, -21.4, 1.0, "c"))
+silk_text.append(("VIB-", 29.5, -6.1, 1.0, "c"))
 
 # Monteringshål (M3)
-for (x, y) in [(-21, -19), (21, -19), (0, 33.2), (0, 128.5)]:
+for (x, y) in [(-18, -24), (18, -24), (0, 33.2), (0, 128.5)]:
     holes_npth.append((x, y, 3.2))
 
 # ---------- Dragning ----------
 RL = {"PLAY": 10.0, "VIBG": 10.8, "B5": 11.6, "B4": 12.4, "B3": 13.2, "B2": 14.0, "B1": 14.8}
-LL = {"BUZ": -10.0, "VOLDN": -10.8, "VOLUP": -11.6, "BATS": -12.4, "3V3": -13.2}
+LL = {"BUZ": -10.0, "VOL": -10.8, "TRACK": -11.6, "BATS": -12.4, "3V3": -13.2}
 pin_of = {v: k for k, v in net_of_pin.items()}
 
-# Appknappar: signalstift (övre höger) -> botten -> via -> topplana
+def lane_to_xiao(net, lane_x, top_y, side_layer="F"):
+    px, py = XIAO[pin_of[net]]
+    track([(lane_x, top_y), (lane_x, py), (px, py)], net, "F")
+
+# Appknappar
 for k in range(5):
     net = f"B{k+1}"
     sx, sy = S[net]["TR"]
     lx = RL[net]
     track([(sx, sy), (lx, sy)], net, "B")
     via(lx, sy, net)
-    px, py = XIAO[pin_of[net]]
-    track([(lx, sy), (lx, py), (px, py)], net, "F")
+    lane_to_xiao(net, lx, sy)
 
 # PLAY
 sx, sy = S["PLAY"]["TR"]
 track([(sx, sy), (RL["PLAY"], sy)], "PLAY", "B")
 via(RL["PLAY"], sy, "PLAY")
-px, py = XIAO["D5"]
-track([(RL["PLAY"], sy), (RL["PLAY"], py), (px, py)], "PLAY", "F")
+lane_to_xiao("PLAY", RL["PLAY"], sy)
 
-# VIBG: R3.1 -> lana -> (via) botten -> D6
-track([(13.0, 9.5), (RL["VIBG"], 9.5)], "VIBG", "F")
+# VIBG: R3.1 (13,-10) -> lana x=10.8 -> ner -> via -> botten -> D6
+track([(13.0, -13.0), (RL["VIBG"], -13.0)], "VIBG", "F")
 px, py = XIAO["D6"]
-track([(RL["VIBG"], 9.5), (RL["VIBG"], py)], "VIBG", "F")
+track([(RL["VIBG"], -13.0), (RL["VIBG"], py)], "VIBG", "F")
 via(RL["VIBG"], py, "VIBG")
 track([(RL["VIBG"], py), (px, py)], "VIBG", "B")
-# GATE, VIBN
-track([(23.16, 9.5), Q["G"]], "GATE", "F")
-track([Q["D"], (22.0, 15.5)], "VIBN", "F")
-track([(22.0, 15.5), (22.0, 19.5)], "VIBN", "F")
-track([(14.38, 15.5), (14.38, 19.5)], "3V3", "F")
+track([(23.16, -13.0), Q["G"]], "GATE", "F")
+track([Q["D"], (22.62, -8.5)], "VIBN", "F")
+track([(22.62, -8.5), (29.0, -8.5)], "VIBN", "F")
+track([(15.0, -8.5), (15.0, -19.0)], "3V3", "F")
 
-# Volym
-for key, net in (("VUP", "VOLUP"), ("VDN", "VOLDN")):
-    sx, sy = S[key]["BL"]
-    lx = LL[net]
-    track([(sx, sy), (lx, sy)], net, "B")
-    via(lx, sy, net)
-    px, py = XIAO[pin_of[net]]
-    track([(lx, sy), (lx, py), (px, py)], net, "F")
+# VOL: VOL- (BL-stift) -> via på VOL-lanan; VOL+ -> R6 -> VOL
+sx, sy = S["VDN"]["BL"]
+track([(sx, sy), (LL["VOL"], sy)], "VOL", "B")
+via(LL["VOL"], sy, "VOL")
+lane_to_xiao("VOL", LL["VOL"], sy)
+track([(-10.0, 17.16), (LL["VOL"], sy)], "VOL", "F")
+sx, sy = S["VUP"]["BL"]
+track([(sx, sy), (-10.0, sy), (-10.0, 7.0)], "VUPR", "F")
 
-# Summer: R4.2 (BUZ) är lanans början, R4.1 -> BZ+ på botten
-px, py = XIAO["D7"]
-track([(LL["BUZ"], 9.5), (LL["BUZ"], py), (px, py)], "BUZ", "F")
-track([(-10.0, -0.66), (-17.0, -0.66)], "BUZR", "B")
+# TRACK: PREV (BR-stift) -> lana; NEXT -> R8 -> botten tvärs över -> via på TRACK-lanan
+sx, sy = S["PREV"]["BR"]
+TRACK_TOP = 5.0
+track([(sx, sy), (sx, TRACK_TOP), (LL["TRACK"], TRACK_TOP)], "TRACK", "F")
+lane_to_xiao("TRACK", LL["TRACK"], TRACK_TOP)
+sx, sy = S["NEXT"]["BL"]
+track([(sx, sy), (17.5, 8.5)], "NEXTR", "F")
+track([(17.5, 18.66), (17.5, 12.0), (LL["TRACK"], 12.0)], "TRACK", "B")
+via(LL["TRACK"], 12.0, "TRACK")
 
-# Batterimätning
-track([(-22.0, -4.0), (-22.0, 2.34)], "BATP", "F")
-track([(-22.0, 12.5), (-18.0, 12.5), (LL["BATS"], 12.5)], "BATS", "F")
-px, py = XIAO["D10"]
-track([(LL["BATS"], 12.5), (LL["BATS"], py), (px, py)], "BATS", "F")
+# BUZ, BATS, 3V3: lanor från XIAO upp till komponentkolumnen
+lane_to_xiao("BUZ", LL["BUZ"], 93.0)
+via(LL["BUZ"], 93.0, "BUZ")
+track([(CX, 93.0), (LL["BUZ"], 93.0)], "BUZ", "B")
+track([(CX, 103.16), (CX, 106.6)], "BUZR", "F")
 
-# 3V3: XIAO -> lana upp -> via -> botten tvärs över -> via -> VIB+
-px, py = XIAO["3V3"]
-CROSS_Y = 29.0
-track([(px, py), (LL["3V3"], py), (LL["3V3"], CROSS_Y)], "3V3", "F")
+lane_to_xiao("BATS", LL["BATS"], 51.16)
+via(LL["BATS"], 51.16, "BATS")
+track([(CX, 51.16), (LL["BATS"], 51.16)], "BATS", "B")
+track([(CX, 51.16), (CX, 54.0)], "BATS", "F")
+track([(CX, 37.5), (CX, 41.0)], "BATP", "F")
+
+via(LL["VOL"], 67.0, "VOL")
+track([(CX, 67.0), (LL["VOL"], 67.0)], "VOL", "B")
+via(LL["TRACK"], 80.0, "TRACK")
+track([(CX, 80.0), (LL["TRACK"], 80.0)], "TRACK", "B")
+
+CROSS_Y = 27.0
+lane_to_xiao("3V3", LL["3V3"], CROSS_Y)
+track([(CX, 77.16), (LL["3V3"], 77.16)], "3V3", "F")
+track([(CX, 90.16), (LL["3V3"], 90.16)], "3V3", "F")
 via(LL["3V3"], CROSS_Y, "3V3")
-track([(LL["3V3"], CROSS_Y), (14.38, CROSS_Y)], "3V3", "B")
-via(14.38, CROSS_Y, "3V3")
-track([(14.38, CROSS_Y), (14.38, 19.5)], "3V3", "F")
+track([(LL["3V3"], CROSS_Y), (20.0, CROSS_Y)], "3V3", "B")
+via(20.0, CROSS_Y, "3V3")
+track([(20.0, CROSS_Y), (20.0, -8.5), (15.0, -8.5)], "3V3", "F")
 
 
 # ---------- Kortets kontur ----------
@@ -386,7 +415,7 @@ def export():
             g.polygon(u)
     for (txt, x, y, size) in [("FJARRKONTROLL", 0, -27.0, 2.0), ("gbgbatel 2026", 0, 30.0 + 7.5, 1.2)]:
         pass
-    for (txt, x, y, size) in [("FJARRKONTROLL v1", 0, -28.2, 1.8)]:
+    for (txt, x, y, size) in [("FJARRKONTROLL v2", 0, -31.0, 1.8)]:
         for u in text_polys(txt, x, y, size):
             g.polygon(u)
     g.save(f"{OUT}/fjarrkontroll-F_SilkS.gto")
@@ -458,9 +487,9 @@ def render(path, layer_view="both"):
         ax.plot(xs, ys, color="white", lw=w * 4, zorder=6)
     for (txt, x, y, size, a) in silk_text:
         ax.text(x, y, txt, color="white", fontsize=size * 3.2, ha="center", va="center", zorder=7, weight="bold")
-    ax.text(0, -28.2, "FJARRKONTROLL v1", color="white", fontsize=6, ha="center", va="center", zorder=7, weight="bold")
-    ax.set_xlim(-36, 36)
-    ax.set_ylim(156, -36)
+    ax.text(0, -31.0, "FJARRKONTROLL v2", color="white", fontsize=6, ha="center", va="center", zorder=7, weight="bold")
+    ax.set_xlim(-38, 38)
+    ax.set_ylim(156, -39)
     ax.set_aspect("equal")
     ax.axis("off")
     ax.set_title("Röd = spår ovansida, blå = spår undersida, grön = GND-yta", fontsize=8)

@@ -1,8 +1,9 @@
 /*
  * Handkontroll för Android – Seeed XIAO ESP32-S3 (utan skärm)
  * -----------------------------------------------------------
- * 8 knappar: 5 appknappar, play/paus, volym ner, volym upp.
- * Play-knappen som på hörlurar: 1 tryck = play/paus, 2 snabba = nästa, 3 snabba = föregående.
+ * 10 knappar: 5 appknappar, play/paus, volym -/+, föregående, nästa.
+ * Volym -/+ delar stiftet D8 och föregående/nästa delar D9 via en motståndsstege:
+ *   D8/D9 --10k-- 3V3,  "minus/föregående" direkt till GND,  "plus/nästa" via 1,5k till GND.
  * - Är Fjärrkontroll-appen ansluten skickas knapptrycken till den (B1–B5, PLAY),
  *   annars fungerar kontrollen som Bluetooth-tangentbord (reservläge).
  * - Volym skickas till appen (VOLUP/VOLDN), annars som mediatangent. Håll inne för att upprepa.
@@ -95,10 +96,35 @@ void otaServiceSetup(NimBLEService* svc, const char* type) {
 #define LOW_BATTERY_PCT  15
 #define VIBRATE          1                       // 0 = av
 #define BEEP             1                       // 0 = av
-#define MULTI_CLICK_MS   400UL                   // tid mellan tryck för dubbel-/trippelklick
 
-enum BtnId { BTN1, BTN2, BTN3, BTN4, BTN5, BPLAY, BVOLDN, BVOLUP, NUM_BTN };
-const uint8_t BTN_PIN[NUM_BTN] = {1, 2, 3, 4, 5, 6, 7, 8};
+enum BtnId { BTN1, BTN2, BTN3, BTN4, BTN5, BPLAY, BVOLDN, BVOLUP, BPREV, BNEXT, NUM_BTN };
+const uint8_t DIGITAL_PIN[6] = {1, 2, 3, 4, 5, 6};   // knapp 1-5 + play
+#define PIN_VOL    7      // D8: volym - (direkt) / volym + (via 1,5k)
+#define PIN_TRACK  8      // D9: föregående (direkt) / nästa (via 1,5k)
+const uint8_t WAKE_PINS[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+// Spänningsgränser för stegen (mV): under LOW_MV = direkt, under MID_MV = via 1,5k (~0,43 V)
+#define LOW_MV  220
+#define MID_MV  1300
+
+// 0 = ingen, 1 = direktknappen, 2 = knappen via motstånd
+int ladderLevel(uint32_t mv) { return mv < LOW_MV ? 1 : mv < MID_MV ? 2 : 0; }
+int readLadder(uint8_t pin) {
+  // Två avläsningar med kort paus: när en knapp släpps passerar spänningen
+  // mellannivån en kort stund, och det ska inte räknas som den andra knappen.
+  int a = ladderLevel(analogReadMilliVolts(pin));
+  delay(2);
+  int b = ladderLevel(analogReadMilliVolts(pin));
+  return a == b ? a : 0;
+}
+
+bool isDown(int id) {
+  if (id < 6) return digitalRead(DIGITAL_PIN[id]) == LOW;
+  if (id == BVOLDN) return readLadder(PIN_VOL) == 1;
+  if (id == BVOLUP) return readLadder(PIN_VOL) == 2;
+  if (id == BPREV) return readLadder(PIN_TRACK) == 1;
+  if (id == BNEXT) return readLadder(PIN_TRACK) == 2;
+  return false;
+}
 #define PIN_BATT   9
 #define PIN_VIB    43
 #define PIN_BUZZ   44
@@ -313,9 +339,9 @@ void doPress(int id) {
     if (!sendEvent(evt)) sendKey(quickButtons[id].modifier, quickButtons[id].keycode);
   } else if (id == BPLAY) {
     if (!sendEvent("PLAY")) sendMedia(USAGE_PLAY);
-  } else if (id == 100) {          // nästa (dubbelklick på play)
+  } else if (id == 100 || id == BNEXT) {          // nästa
     if (!sendEvent("NEXT")) sendMedia(USAGE_NEXT);
-  } else if (id == 101) {          // föregående (trippelklick på play)
+  } else if (id == 101 || id == BPREV) {          // föregående
     if (!sendEvent("PREV")) sendMedia(USAGE_PREV);
   } else if (id == BVOLDN) {
     if (!sendEvent("VOLDN")) sendMedia(USAGE_VOLDN);
@@ -351,9 +377,9 @@ void processCommands() {
 void goToSleep() {
   beep(1200, 40); delay(40); beep(800, 60);
   uint64_t mask = 0;
-  for (int i = 0; i < NUM_BTN; i++) {
-    gpio_num_t g = (gpio_num_t)BTN_PIN[i];
-    mask |= (1ULL << BTN_PIN[i]);
+  for (int i = 0; i < 8; i++) {
+    gpio_num_t g = (gpio_num_t)WAKE_PINS[i];
+    mask |= (1ULL << WAKE_PINS[i]);
     rtc_gpio_init(g);
     rtc_gpio_set_direction(g, RTC_GPIO_MODE_INPUT_ONLY);
     rtc_gpio_pullup_en(g);
@@ -372,15 +398,6 @@ uint32_t lastActivity = 0;
 int pendingWake = -1;       // knapp som väckte kontrollen
 uint32_t wakeAt = 0;
 bool greeted = false;
-int playClicks = 0;          // antal snabba tryck på play
-uint32_t playLastRelease = 0;
-
-void firePlayClicks() {
-  if (playClicks == 1) doPress(BPLAY);
-  else if (playClicks == 2) doPress(100);
-  else if (playClicks >= 3) doPress(101);
-  playClicks = 0;
-}
 
 void setup() {
   Serial.begin(115200);
@@ -391,12 +408,21 @@ void setup() {
   // Vilken knapp väckte oss?
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) {
     uint64_t st = esp_sleep_get_ext1_wakeup_status();
-    for (int i = 0; i < NUM_BTN; i++)
-      if (st & (1ULL << BTN_PIN[i])) { pendingWake = i; break; }
+    for (int i = 0; i < 6; i++)
+      if (st & (1ULL << DIGITAL_PIN[i])) { pendingWake = i; break; }
+    if (pendingWake < 0 && (st & (1ULL << PIN_VOL) || st & (1ULL << PIN_TRACK))) {
+      rtc_gpio_deinit((gpio_num_t)PIN_VOL);
+      rtc_gpio_deinit((gpio_num_t)PIN_TRACK);
+      analogReadResolution(12);
+      if (st & (1ULL << PIN_VOL)) { int r = readLadder(PIN_VOL); pendingWake = r == 1 ? BVOLDN : r == 2 ? BVOLUP : -1; }
+      else { int r = readLadder(PIN_TRACK); pendingWake = r == 1 ? BPREV : r == 2 ? BNEXT : -1; }
+    }
   }
+  for (int i = 0; i < 8; i++) rtc_gpio_deinit((gpio_num_t)WAKE_PINS[i]);
+  for (int i = 0; i < 6; i++) pinMode(DIGITAL_PIN[i], INPUT_PULLUP);
+  pinMode(PIN_VOL, INPUT);      // extern pull-up 10k
+  pinMode(PIN_TRACK, INPUT);
   for (int i = 0; i < NUM_BTN; i++) {
-    rtc_gpio_deinit((gpio_num_t)BTN_PIN[i]);
-    pinMode(BTN_PIN[i], INPUT_PULLUP);
     pressed[i] = (pendingWake == i);   // trycket som väckte räknas som redan nedtryckt
     pressedAt[i] = lastRepeat[i] = millis();
   }
@@ -441,8 +467,7 @@ void loop() {
     bool ready = appListening() || (connCount > 0 && now - wakeAt > APP_WAIT_MS);
     if (ready) {
       delay(150);
-      if (pendingWake == BPLAY) { playClicks = max(playClicks, 1); playLastRelease = now; }
-      else doPress(pendingWake);
+      doPress(pendingWake);
       pendingWake = -1;
     }
     else if (now - wakeAt > 20000) pendingWake = -1;   // ingen telefon i närheten
@@ -450,18 +475,16 @@ void loop() {
 
   // Läs knapparna
   for (int i = 0; i < NUM_BTN; i++) {
-    bool down = digitalRead(BTN_PIN[i]) == LOW;
+    bool down = isDown(i);
     if (down && !pressed[i] && now - pressedAt[i] > 40) {
       pressed[i] = true;
       pressedAt[i] = lastRepeat[i] = now;
       lastActivity = now;
       feedbackPress();
       if (connCount == 0) { beep(500, 120); }      // inte ansluten än
-      else if (i == BPLAY) playClicks++;           // avgörs när trycken är klara
       else doPress(i);
     } else if (!down && pressed[i] && now - pressedAt[i] > 40) {
       pressed[i] = false;
-      if (i == BPLAY) playLastRelease = now;
       pressedAt[i] = now;
       lastActivity = now;
     } else if (down && pressed[i] && (i == BVOLDN || i == BVOLUP)) {
@@ -474,13 +497,11 @@ void loop() {
     }
   }
 
-  // Play: när ingen nytt tryck kommit inom MULTI_CLICK_MS avgörs 1/2/3 tryck
-  if (playClicks > 0 && !pressed[BPLAY] && now - playLastRelease > MULTI_CLICK_MS) firePlayClicks();
 
   // Sov när ingen knapp är nedtryckt och det har varit tyst länge
   bool anyDown = false;
   for (int i = 0; i < NUM_BTN; i++) anyDown |= pressed[i];
-  if (!anyDown && pendingWake < 0 && playClicks == 0 && now - lastActivity > SLEEP_AFTER_MS) goToSleep();
+  if (!anyDown && pendingWake < 0 && now - lastActivity > SLEEP_AFTER_MS) goToSleep();
 
   delay(10);
 }
