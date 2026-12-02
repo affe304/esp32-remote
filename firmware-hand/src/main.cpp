@@ -3,7 +3,7 @@
  * -----------------------------------------------------------
  * 10 knappar: 5 appknappar, play/paus, volym -/+, föregående, nästa.
  * Volym -/+ delar stiftet D8 och föregående/nästa delar D9 via en motståndsstege:
- *   D8/D9 --10k-- 3V3,  "minus/föregående" direkt till GND,  "plus/nästa" via 1,5k till GND.
+ *   D8/D9 --10k-- 3V3,  "minus/föregående" direkt till GND,  "plus/nästa" via 1k till GND.
  * - Är Fjärrkontroll-appen ansluten skickas knapptrycken till den (B1–B5, PLAY),
  *   annars fungerar kontrollen som Bluetooth-tangentbord (reservläge).
  * - Volym skickas till appen (VOLUP/VOLDN), annars som mediatangent. Håll inne för att upprepa.
@@ -102,8 +102,8 @@ const uint8_t DIGITAL_PIN[6] = {1, 2, 3, 4, 5, 6};   // knapp 1-5 + play
 #define PIN_VOL    7      // D8: volym - (direkt) / volym + (via 1,5k)
 #define PIN_TRACK  8      // D9: föregående (direkt) / nästa (via 1,5k)
 const uint8_t WAKE_PINS[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-// Spänningsgränser för stegen (mV): under LOW_MV = direkt, under MID_MV = via 1,5k (~0,43 V)
-#define LOW_MV  220
+// Spänningsgränser för stegen (mV): under LOW_MV = direkt, under MID_MV = via 1k (~0,30 V)
+#define LOW_MV  150
 #define MID_MV  1300
 
 // 0 = ingen, 1 = direktknappen, 2 = knappen via motstånd

@@ -109,11 +109,11 @@ silk_text.append(("BZ-", CX, 114.0, 0.9, "c"))
 
 # --- Volymstege: VOL- direkt, VOL+ via R6 1,5k (huvudets vänstra del) ---
 axial("R6", -10.0, 7.0, -10.0, 17.16, "VUPR", "VOL", "")
-silk_text.append(("R6 1k5", -12.6, 12.0, 0.9, "c"))
+silk_text.append(("R6 1k", -12.6, 12.0, 0.9, "c"))
 
 # --- Spårbytesstege: PREV direkt, NEXT via R8 1,5k ---
 axial("R8", 17.5, 8.5, 17.5, 18.66, "NEXTR", "TRACK", "")
-silk_text.append(("R8 1k5", 20.0, 13.6, 0.9, "c"))
+silk_text.append(("R8 1k", 20.0, 13.6, 0.9, "c"))
 
 # --- Vibration (övre högra delen) ---
 axial("R3", 13.0, -13.0, 23.16, -13.0, "VIBG", "GATE", "R3 100")
@@ -527,7 +527,7 @@ def assembly_files():
         parts.append((ref, value, fp, (a["x"] + b["x"]) / 2, (a["y"] + b["y"]) / 2, rot))
 
     for ref, val in (("R1", "120k"), ("R2", "120k"), ("R3", "100"), ("R4", "100"),
-                     ("R5", "10k"), ("R6", "1.5k"), ("R7", "10k"), ("R8", "1.5k")):
+                     ("R5", "10k"), ("R6", "1k"), ("R7", "10k"), ("R8", "1k")):
         axial_part(ref, val, "R_Axial_DIN0207_L6.3mm_P10.16mm")
     axial_part("D1", "1N4148", "D_DO-35_P7.62mm")
     g = by["Q1.G"]
@@ -543,7 +543,7 @@ def assembly_files():
                "120k": ("CR1/4W-120K±5%-ST52", "C479254"),
                "100": ("CR1/4W-100Ω±5%-ST52", "C2894648"),
                "10k": ("CR1/4W-10K±5%-ST52", "C2894649"),
-               "1.5k": ("CR1/4W-1K5±5%-ST52", ""),
+               "1k": ("CFR0W4J0102A50", "C61293"),
                "1N4148": ("1N4148", "C402212"),
                "2N7000": ("2N7000", "C9114")}
         for (val, fp), refs in groups.items():

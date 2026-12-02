@@ -16,7 +16,7 @@ Ladda upp `out/fjarrkontroll_gerber.zip`. Inställningar: 2 lager, 1,6 mm, HASL,
 | R1, R2 | 120 kΩ | Batterimätning (spänningsdelare 1:2) |
 | R3, R4 | 100 Ω | Grind till MOSFET och summer |
 | R5, R7 | 10 kΩ | Pull-up för volym- och spårbytesstegen |
-| R6, R8 | 1,5 kΩ | VOL+ och NÄSTA (skiljer dem från VOL− och FÖREGÅENDE) |
+| R6, R8 | 1 kΩ | VOL+ och NÄSTA (skiljer dem från VOL− och FÖREGÅENDE) |
 | Q1 | 2N7000 (TO-92) | S överst, D nederst (märkt på kortet) |
 | D1 | 1N4148 | Katodringen mot VIB+ (märkt på kortet) |
 | BZ+/BZ− | Passiv piezosummer | Via kablar, kan sitta under kortet |
