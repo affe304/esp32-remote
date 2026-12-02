@@ -1,0 +1,19 @@
+# Låda v2 – för kretskortet med rund huvuddel
+
+Modell: `handkontroll_v2.py` (läser kortets kontur och knapplägen direkt från `../pcb/pcb.py`). Filer i `out_v2/`.
+Ytter 77 × 193 × 24 mm, knapphattarna sticker upp 4 mm.
+
+## Skriva ut (Bambu H2S, PLA/PETG, 0,2 mm)
+| Fil | Orientering | Stöd |
+|---|---|---|
+| `underdel.stl` | botten nedåt | inget |
+| `lock_utskrift.stl` | redan vänd (ovansidan nedåt) | inget |
+| `knapp_*.stl` (10 st) | flänsen nedåt | inget |
+
+## Montering
+1. Batteriet (LiPo 603060) läggs tvärs i huvudet mellan hörnlisterna. Dra kablarna under kortet till XIAO:n.
+2. Summern i ringen till vänster (ljudhål i botten), vibrationsmotorn i ringen till höger, längre ner i svansen.
+3. Lägg kortet på stöden. Skruva fast det vid knapp 2–3 och vid XIAO:n med **2 st M2,5 × 6 självgängande**.
+4. Pressa in **3 st M2,5-värmeinsatser** i lockets torn.
+5. Lägg knapphattarna i locket underifrån. Haka i lockets två flikar i gaveln vid USB-C först och fäll ner locket.
+6. Skruva ihop underifrån med **3 st M2,5 × 16** (två i huvudet, en vid knapp 1).

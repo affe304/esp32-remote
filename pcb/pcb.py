@@ -132,8 +132,10 @@ silk_text.append(("VIB+", 15.0, -21.4, 1.0, "c"))
 silk_text.append(("VIB-", 29.5, -6.1, 1.0, "c"))
 
 # Monteringshål (M3)
-for (x, y) in [(-18, -24), (18, -24), (0, 33.2), (0, 128.5)]:
-    holes_npth.append((x, y, 3.2))
+# M2,5: huvudet + (0,32) skruvas genom lådan i lockets insatser, (0,72.5) och (0,128.5) skruvas i botten
+MOUNT_HOLES = [(-18, -24), (18, -24), (0, 32.0), (0, 72.5), (0, 128.5)]
+for (x, y) in MOUNT_HOLES:
+    holes_npth.append((x, y, 2.7))
 
 # ---------- Dragning ----------
 RL = {"PLAY": 10.0, "VIBG": 10.8, "B5": 11.6, "B4": 12.4, "B3": 13.2, "B2": 14.0, "B1": 14.8}
@@ -438,7 +440,7 @@ def export():
             lines.append(f"X{x:.3f}Y{-y:.3f}")
     lines.append("M30")
     open(f"{OUT}/fjarrkontroll-PTH.drl", "w").write("\n".join(lines) + "\n")
-    lines = ["M48", "; Fjarrkontroll NPTH", "FMAT,2", "METRIC,TZ", "T1C3.200", "%", "G90", "G05", "T1"]
+    lines = ["M48", "; Fjarrkontroll NPTH", "FMAT,2", "METRIC,TZ", "T1C2.700", "%", "G90", "G05", "T1"]
     for x, y, d in holes_npth:
         lines.append(f"X{x:.3f}Y{-y:.3f}")
     lines.append("M30")
