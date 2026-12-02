@@ -101,7 +101,7 @@ axial("R7", CX, 80.0, CX, 90.16, "TRACK", "3V3", "")
 axial("R4", CX, 93.0, CX, 103.16, "BUZ", "BUZR", "")
 pad("BZ+", CX, 106.6, "BUZR", d=2.0, hole=1.0)
 pad("BZ-", CX, 109.8, "GND", d=2.0, hole=1.0)
-for ref, yy, val in (("R1", 46.1, "220k"), ("R2", 59.1, "220k"), ("R5", 72.1, "10k"), ("R7", 85.1, "10k"), ("R4", 98.1, "100")):
+for ref, yy, val in (("R1", 46.1, "120k"), ("R2", 59.1, "120k"), ("R5", 72.1, "10k"), ("R7", 85.1, "10k"), ("R4", 98.1, "100")):
     silk_text.append((ref, CX - 0.1, yy - 1.6, 0.9, "c"))
     silk_text.append((val, CX - 0.1, yy + 1.4, 0.8, "c"))
 silk_text.append(("BZ+", CX, 112.6, 0.9, "c"))
@@ -526,7 +526,7 @@ def assembly_files():
         rot = 0 if abs(a["x"] - b["x"]) > abs(a["y"] - b["y"]) else 90
         parts.append((ref, value, fp, (a["x"] + b["x"]) / 2, (a["y"] + b["y"]) / 2, rot))
 
-    for ref, val in (("R1", "220k"), ("R2", "220k"), ("R3", "100"), ("R4", "100"),
+    for ref, val in (("R1", "120k"), ("R2", "120k"), ("R3", "100"), ("R4", "100"),
                      ("R5", "10k"), ("R6", "1.5k"), ("R7", "10k"), ("R8", "1.5k")):
         axial_part(ref, val, "R_Axial_DIN0207_L6.3mm_P10.16mm")
     axial_part("D1", "1N4148", "D_DO-35_P7.62mm")
@@ -538,8 +538,17 @@ def assembly_files():
         groups = {}
         for ref, val, fp, x, y, r in parts:
             groups.setdefault((val, fp), []).append(ref)
+        # JLCPCB-nummer (kontrollerade mot JLCPCB/LCSC). 1,5k saknar känt nummer: sök på tillverkarnumret.
+        jlc = {"Tactile switch 12x12x7.3mm": ("Omron B3F-4055", "C84931"),
+               "120k": ("CR1/4W-120K±5%-ST52", "C479254"),
+               "100": ("CR1/4W-100Ω±5%-ST52", "C2894648"),
+               "10k": ("CR1/4W-10K±5%-ST52", "C2894649"),
+               "1.5k": ("CR1/4W-1K5±5%-ST52", ""),
+               "1N4148": ("1N4148", "C402212"),
+               "2N7000": ("2N7000", "C9114")}
         for (val, fp), refs in groups.items():
-            w.writerow([val, ",".join(refs), fp, ""])
+            mpn, code = jlc.get(val, (val, ""))
+            w.writerow([mpn, ",".join(refs), fp, code])
     with open(f"{OUT}/fjarrkontroll_CPL.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])

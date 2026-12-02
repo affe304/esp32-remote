@@ -13,7 +13,7 @@ Ladda upp `out/fjarrkontroll_gerber.zip`. Inställningar: 2 lager, 1,6 mm, HASL,
 |---|---|---|
 | SW1–SW10 | Tryckknapp 12×12 mm (höjd 7,3) | Valfri vridning, de diagonala benen används |
 | U1 | Seeed XIAO ESP32-S3 | På medföljande stiftlister. **Löd batterikablarna på XIAO:ns undersida innan den monteras.** |
-| R1, R2 | 220 kΩ | Batterimätning |
+| R1, R2 | 120 kΩ | Batterimätning (spänningsdelare 1:2) |
 | R3, R4 | 100 Ω | Grind till MOSFET och summer |
 | R5, R7 | 10 kΩ | Pull-up för volym- och spårbytesstegen |
 | R6, R8 | 1,5 kΩ | VOL+ och NÄSTA (skiljer dem från VOL− och FÖREGÅENDE) |
