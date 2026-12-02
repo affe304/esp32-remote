@@ -505,3 +505,47 @@ if __name__ == "__main__":
     print(f"Kortets mått: {b[2]-b[0]:.1f} x {b[3]-b[1]:.1f} mm")
     export()
     render(f"{OUT}/kretskort.png")
+
+
+# ---------- Monteringsfiler för JLCPCB (BOM + CPL) ----------
+def assembly_files():
+    import csv
+    parts = []   # (ref, value, footprint, x, y, rot)
+    sw_refs = {"PLAY": "SW6", "VUP": "SW7", "VDN": "SW8", "PREV": "SW9", "NEXT": "SW10"}
+    for key, ref in list(sw_refs.items()) + [(f"B{k}", f"SW{k}") for k in range(1, 6)]:
+        c = S[key]
+        cx = (c["TL"][0] + c["BR"][0]) / 2
+        cy = (c["TL"][1] + c["BR"][1]) / 2
+        parts.append((ref, "Tactile switch 12x12x7.3mm", "SW_PUSH_12mm_THT", cx, cy, 0))
+    by = {p["name"]: p for p in pads}
+
+    def axial_part(ref, value, fp):
+        a, b = by[f"{ref}.1"], by[f"{ref}.2"]
+        rot = 0 if abs(a["x"] - b["x"]) > abs(a["y"] - b["y"]) else 90
+        parts.append((ref, value, fp, (a["x"] + b["x"]) / 2, (a["y"] + b["y"]) / 2, rot))
+
+    for ref, val in (("R1", "220k"), ("R2", "220k"), ("R3", "100"), ("R4", "100"),
+                     ("R5", "10k"), ("R6", "1.5k"), ("R7", "10k"), ("R8", "1.5k")):
+        axial_part(ref, val, "R_Axial_DIN0207_L6.3mm_P10.16mm")
+    axial_part("D1", "1N4148", "D_DO-35_P7.62mm")
+    g = by["Q1.G"]
+    parts.append(("Q1", "2N7000", "TO-92_Inline", g["x"], g["y"], 90))
+    with open(f"{OUT}/fjarrkontroll_BOM.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Comment", "Designator", "Footprint", "JLCPCB Part #"])
+        groups = {}
+        for ref, val, fp, x, y, r in parts:
+            groups.setdefault((val, fp), []).append(ref)
+        for (val, fp), refs in groups.items():
+            w.writerow([val, ",".join(refs), fp, ""])
+    with open(f"{OUT}/fjarrkontroll_CPL.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
+        for ref, val, fp, x, y, r in parts:
+            w.writerow([ref, f"{x:.2f}mm", f"{-y:.2f}mm", "Top", r])
+    return parts
+
+
+if __name__ == "__main__":
+    ps = assembly_files()
+    print(len(ps), "komponenter i BOM/CPL")
