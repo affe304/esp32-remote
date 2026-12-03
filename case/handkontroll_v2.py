@@ -5,7 +5,7 @@ Mått i mm. Z=0 = lådans undersida. Kretskortets koordinater (y nedåt) vänds 
 """
 import os, sys, math
 import cadquery as cq
-from shapely.geometry import Point
+from shapely.geometry import Point, Polygon
 from shapely.affinity import scale as sscale
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pcb"))
@@ -33,8 +33,9 @@ CLR = 0.3
 
 # Kortets kontur i modellens koordinater (Y uppåt)
 BOARD = sscale(pcb.BOARD, 1, -1, origin=(0, 0)).simplify(0.03)
-OUTER = BOARD.buffer(GAP + WALL, 32).simplify(0.03)
-INNER = BOARD.buffer(GAP, 32).simplify(0.03)
+BOARD_FULL = Polygon(BOARD.exterior)          # utan urtag, för lådans väggar
+OUTER = BOARD_FULL.buffer(GAP + WALL, 32).simplify(0.03)
+INNER = BOARD_FULL.buffer(GAP, 32).simplify(0.03)
 
 
 def P(x, y):
@@ -118,8 +119,8 @@ def make_base():
     for (dx, dy) in [(0, 0)] + [(3 * math.cos(a), 3 * math.sin(a)) for a in [i * math.pi / 3 for i in range(6)]]:
         base = base.cut(cyl(bz[0] + dx, bz[1] + dy, 0.8, FLOOR + 1, -0.5))
     base = base.union(cyl(*vb, 6.2, 1.5, FLOOR).cut(cyl(*vb, 5.3, 2, FLOOR)))
-    # USB-C-öppning i nedre gaveln (XIAO på stiftlister: USB-mitt ca 5 mm över kortet)
-    usb_z = BOARD_Z + BOARD_T + 2.5 + 1.0 + 1.6
+    # USB-C-öppning i nedre gaveln (XIAO platt på kortet: USB-mitt ca 2,6 mm över kortet)
+    usb_z = BOARD_Z + BOARD_T + 1.0 + 1.6   # XIAO lödd platt mot kortet (ingen plastlist)
     slot = cq.Workplane("XZ").workplane(offset=-END_Y + 0.5).center(0, usb_z).slot2D(12.5, 7.0, 0).extrude(WALL + 3)
     base = base.cut(slot)
     # Spår för lockets flikar i gaveln (x = ±11,5)

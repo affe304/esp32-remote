@@ -88,6 +88,7 @@ for i in range(7):
         silk_text.append((pn, x + (2.6 if side == "R" else -2.6), y, 1.0, "c"))
 silk_lines.append(([(-8.9, XC - 10.5), (8.9, XC - 10.5), (8.9, XC + 10.5), (-8.9, XC + 10.5), (-8.9, XC - 10.5)], 0.15))
 silk_text.append(("XIAO ESP32-S3", 0, XC - 4.5, 1.5, "c"))
+silk_text.append(("BAT", 4.0, XC + 5.2, 0.9, "c"))
 silk_text.append(("USB-C", 0, XC + 8.0, 1.3, "c"))
 
 # --- Komponentkolumn vänster (x = -15.4) ---
@@ -223,7 +224,9 @@ def outline_poly():
     return unary_union([head, tail]).buffer(3, 64).buffer(-3, 64)   # mjuka inre hörn
 
 
-BOARD = outline_poly()
+# Urtag under XIAO:ns batteriplattor (BAT+/BAT- på XIAO:ns undersida) när den löds platt mot kortet
+BAT_CUT = box(2.0, XC - 1.2, 6.0, XC + 3.9)
+BOARD = outline_poly().difference(BAT_CUT)
 
 
 # ---------- Geometri per lager och nät ----------
@@ -385,6 +388,8 @@ def export():
     # Kontur
     g = Gerber("Edge", "Profile,NP")
     g.line(list(BOARD.exterior.coords), 0.1)
+    for ring in BOARD.interiors:
+        g.line(list(ring.coords), 0.1)
     g.save(f"{OUT}/fjarrkontroll-Edge_Cuts.gm1")
     # Koppar
     for layer, fn, func in (("F", "F_Cu.gtl", "Copper,L1,Top"), ("B", "B_Cu.gbl", "Copper,L2,Bot")):
@@ -468,6 +473,7 @@ def render(path, layer_view="both"):
 
     fill(BOARD, "#1b5e20", z=0)
     fill(gnd_pour(), "#2e7d32", alpha=0.9, z=1)
+    ax.add_patch(MPoly(list(BAT_CUT.exterior.coords), closed=True, fc="white", ec="#1b5e20", zorder=9))
     for t in tracks:
         if t["layer"] == "B":
             fill(LineString(t["pts"]).buffer(t["w"] / 2), "#4fc3f7", z=2)

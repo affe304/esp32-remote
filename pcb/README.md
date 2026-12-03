@@ -25,3 +25,8 @@ Ladda upp `out/fjarrkontroll_gerber.zip`. Inställningar: 2 lager, 1,6 mm, HASL,
 
 Koppling (`firmware-hand`): D0–D4 knapp 1–5, D5 play, D8 volym (stege), D9 föregående/nästa (stege), D10 batteri, D6 vibration, D7 summer.
 Kontrollera XIAO:ns benavstånd (2,54 mm, raderna 15,24 mm isär) innan du beställer.
+
+## XIAO lödd platt (dec 2026)
+XIAO ESP32-S3 löds direkt mot kortet utan plastlist (lösa stift eller stiftlist med plastdelen avdragen).
+Kortet har ett urtag (4 × 5 mm) under XIAO:ns BAT+/BAT−-plattor: löd batterikablarna på XIAO:n först och för dem ner genom urtaget.
+`pcb_mindre.py` → `out_mindre/` är den mindre varianten (60 × 165 mm, LiPo 602050 under huvudet).

@@ -17,3 +17,7 @@ Ytter 77 × 193 × 24 mm, knapphattarna sticker upp 4 mm.
 4. Pressa in **3 st M2,5-värmeinsatser** i lockets torn.
 5. Lägg knapphattarna i locket underifrån. Haka i lockets två flikar i gaveln vid USB-C först och fäll ner locket.
 6. Skruva ihop underifrån med **3 st M2,5 × 16** (två i huvudet, en vid knapp 1).
+
+## Ändring dec 2026
+USB-C-öppningen sitter för XIAO lödd platt mot kortet (USB-mitt 15,2 mm från botten).
+`VARIANT=mindre python3 handkontroll_v2.py` bygger den mindre lådan (65 × 170 × 24 mm) till `out_mindre/`.
