@@ -25,11 +25,12 @@ BOARD_T = 1.6
 SW_H = 7.3           # Omron B3F-4055
 ACT_Z = BOARD_Z + BOARD_T + SW_H
 CAP_FLANGE = 1.5
-LID_Z = ACT_Z + CAP_FLANGE + 0.4
+LID_Z = ACT_Z + CAP_FLANGE + 0.15        # litet glapp uppåt (knappen rör sig 0,25 mm nedåt)
 LID_T = 2.5
 TOP_Z = LID_Z + LID_T
-CAP_TOP = TOP_Z + 4.0
-CLR = 0.3
+COLLAR_H, COLLAR_W = 1.5, 1.2           # förhöjd kant runt varje knapp: längre styrning (4 mm) + kännbar
+CAP_TOP = TOP_Z + COLLAR_H + 3.0
+CLR = 0.15                               # radiellt spel hatt-hål
 
 # Kortets kontur i modellens koordinater (Y uppåt)
 BOARD = sscale(pcb.BOARD, 1, -1, origin=(0, 0)).simplify(0.03)
@@ -178,13 +179,26 @@ def make_lid():
     for (x, y, (ux, uy)) in SNAPS:
         lid = lid.cut(local(cq.Workplane("XY").box(4.0, ARM_W + 2.0, 2.6).translate((-1.0, 0, LID_Z - 1.3 - 0.01)), x, y, ux, uy))
         lid = lid.union(local(snap_arm(), x, y, ux, uy))
+    # Kragar runt knapphålen (styrning 4 mm i stället för 2,5)
+    for (key, shape, size, flange, sym) in CAPS:
+        x, y = cap_center(key)
+        R = CLR + COLLAR_W
+        if shape == "round":
+            c = cyl(x, y, size / 2 + R, COLLAR_H, TOP_Z - 0.01)
+        else:
+            c = cq.Workplane("XY").workplane(offset=TOP_Z - 0.01).center(x, y).rect(size + 2 * R, size + 2 * R).extrude(COLLAR_H).edges("|Z").fillet(2.0 + R)
+        try:
+            c = c.faces(">Z").edges().fillet(0.5)
+        except Exception:
+            pass
+        lid = lid.union(c)
     # Knapphål
     for (key, shape, size, flange, sym) in CAPS:
         x, y = cap_center(key)
         if shape == "round":
-            h = cyl(x, y, size / 2 + CLR, LID_T + 4, LID_Z - 3)
+            h = cyl(x, y, size / 2 + CLR, LID_T + COLLAR_H + 4, LID_Z - 3)
         else:
-            h = cq.Workplane("XY").workplane(offset=LID_Z - 3).center(x, y).rect(size + 2 * CLR, size + 2 * CLR).extrude(LID_T + 4).edges("|Z").fillet(2.0)
+            h = cq.Workplane("XY").workplane(offset=LID_Z - 3).center(x, y).rect(size + 2 * CLR, size + 2 * CLR).extrude(LID_T + COLLAR_H + 4).edges("|Z").fillet(2.0 + CLR)
         lid = lid.cut(h)
     return lid
 

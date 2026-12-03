@@ -28,3 +28,7 @@ Locket trycks rakt ner och klickar fast med **4 snäpphakar** (två på huvudets
 Öppna: tryck in hakarna genom fönstren med en spik eller liten skruvmejsel och lyft locket.
 Skriv ut locket i **PETG** (tål böjningen bättre än PLA), upp och ner (`lock_utskrift.stl`).
 Kretskortet skruvas fast i alla fem stöden med **5 st M2,5 × 6 självgängande** uppifrån, innan locket sätts på.
+
+## Knappstyrning (dec 2026)
+Hålen i locket har 0,15 mm spel runt hattarna och en förhöjd krage (1,5 mm) runt varje knapp, så hatten styrs 4 mm i stället för 2,5 mm. Glappet uppåt är 0,15 mm.
+Kraven är tajta: provskriv först en knapp och locket. Om en hatt kärvar, slipa hattens sida lätt eller be om ett större spel (CLR i handkontroll_v2.py).
