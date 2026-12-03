@@ -33,3 +33,7 @@ Batteriet: lägg en bit dubbelhäftande skumtejp (ca 1 mm) under och ovanpå så
 ## Knappstyrning (dec 2026)
 Hålen i locket har 0,15 mm spel runt hattarna och en förhöjd krage (1,5 mm) runt varje knapp, så hatten styrs 4 mm i stället för 2,5 mm. Glappet uppåt är 0,15 mm.
 Kraven är tajta: provskriv först en knapp och locket. Om en hatt kärvar, slipa hattens sida lätt eller be om ett större spel (CLR i handkontroll_v2.py).
+
+## Halsremsöra (dec 2026)
+Vid huvudets front sitter ett öra (12 × 8 × 4 mm) i nivå med botten, med ett 4 mm hål för en halsrem/lanyard-ögla. Örat skrivs ut platt med underdelen, så lagren går i dragriktningen.
+Fokus framåt: **Mindre**-varianten (`VARIANT=mindre`).

@@ -105,7 +105,8 @@ BEAD = [0.15, 0.30, 0.45, 0.50, 0.35]           # vulstens utstick per 0,2 mm-sk
 BEAD_Z0 = LID_Z - 3.6
 GROOVE_Z0, GROOVE_Z1 = BEAD_Z0 - 0.15, BEAD_Z0 + 0.2 * len(BEAD) + 0.1
 GROOVE_D = 0.55                                # spårets djup i väggen (vulsten når 0,35)
-NOTCH_W, NOTCH_D = 12.0, 1.2                   # mynt-skåra i överkanten vid huvudets front
+NOTCH_W, NOTCH_D = 12.0, 1.2
+EAR_W, EAR_OUT, EAR_T, EAR_HOLE = 12.0, 8.0, 4.0, 4.0   # halsremsöra: bredd, utstick, tjocklek, hål                   # mynt-skåra i överkanten vid huvudets front
 ARM_L, ARM_T, ARM_W, ARM_GAP = 8.5, 1.2, 6.0, 0.2   # arm: längd, tjocklek, bredd, spel mot väggen
 HOOK, HOOK_H, RAMP = 0.8, 1.5, 1.0                    # hakens utstick i väggen, höjd, sned infasning
 HOOK_Z0 = LID_Z - ARM_L                               # armens nederkant
@@ -173,6 +174,18 @@ def make_base():
         base = base.faces("<Z").edges().fillet(1.0)
     except Exception:
         pass
+    # Öra för halsrem vid huvudets front (platt mot botten, tryckt i samma riktning som lagren = starkt)
+    ry = pcb.HEAD_R + GAP + WALL                     # ytterkant vid fronten
+    ec = ry + EAR_OUT - EAR_W / 2                    # rundade ändens centrum
+    ear = (cq.Workplane("XY").center(0, (ry - 3.0 + ec) / 2).rect(EAR_W, ec - ry + 3.0).extrude(EAR_T)
+           .union(cyl(0, ec, EAR_W / 2, EAR_T, 0)))
+    ear = ear.intersect(cq.Workplane("XY").center(0, ry + 20).rect(EAR_W, 40).extrude(EAR_T)).cut(cyl(0, 0, pcb.HEAD_R + GAP, EAR_T + 1, FLOOR))
+    try:
+        ear = ear.edges("|Z").fillet(1.0)
+    except Exception:
+        pass
+    ear = ear.cut(cyl(0, ry + EAR_OUT / 2 + 0.3, EAR_HOLE / 2, EAR_T + 2, -1))
+    base = base.union(ear)
     return base, usb_z
 
 
