@@ -140,6 +140,7 @@ def make_lid():
     except Exception:
         pass
     lip = extrude_poly(INNER.buffer(-0.3).difference(INNER.buffer(-LIP_IN)), 2.0, LID_Z - 2.0)
+    lip = lip.cut(cq.Workplane("XY").workplane(offset=LID_Z - 2.2).center(0, END_Y + 1.0).rect(15.0, 4.0).extrude(2.4))  # fritt för USB-C
     lid = lid.union(lip)
     # Flikar som hakar i gavelns spår
     for sx in (-1, 1):
