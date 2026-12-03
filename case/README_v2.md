@@ -21,3 +21,4 @@ Ytter 77 × 193 × 24 mm, knapphattarna sticker upp 4 mm.
 ## Ändring dec 2026
 USB-C-öppningen sitter för XIAO lödd platt mot kortet (USB-mitt 15,2 mm från botten).
 `VARIANT=mindre python3 handkontroll_v2.py` bygger den mindre lådan (65 × 170 × 24 mm) till `out_mindre/`.
+Kontrollerat mot krockar (dec 2026): summer max Ø12,2 × 6,5 mm (t.ex. PS1240), vibrationsmotor Ø10 × 2,7 mm, batteri max 6,3 mm tjockt, ben under kortet klippta till ~1,5 mm.

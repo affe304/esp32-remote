@@ -189,8 +189,7 @@ def make_cap(shape, size, flange, sym):
     sym_parts = []
     if isinstance(sym, int):
         for (dx, dy) in dots(sym):
-            sym_parts.append(cq.Workplane("XY").sphere(1.1).translate((dx, dy, top - 0.2))
-                             .intersect(cq.Workplane("XY").circle(2).extrude(2).translate((dx, dy, top - 0.01))))
+            sym_parts.append(cq.Workplane("XY").sphere(1.25).rotate((0, 0, 0), (1, 0, 0), 90).translate((dx, dy, top - 0.35)))   # punkt 0,9 mm hög
     elif sym == "play":
         sym_parts.append(tri(0.8, 8.5, 10).edges("|Z").fillet(0.5).translate((0, 0, top - 0.01)))
     elif sym in ("prev", "next"):
