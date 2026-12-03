@@ -98,6 +98,14 @@ SNAPS = [  # (x, y, utåtriktning)
     (-(pcb.TAIL_W / 2 + GAP), -(pcb.TAIL_END - 15), (-1.0, 0.0)),
     ((pcb.TAIL_W / 2 + GAP), -(pcb.TAIL_END - 15), (1.0, 0.0)),
 ]
+# Snäppkant runt om: lockets läpp (4 mm djup) har en vulst som klickar i ett spår i väggen
+LIP_GAP = 0.15                                 # spel läpp–vägg
+LIP_H = 4.0
+BEAD = [0.15, 0.30, 0.45, 0.50, 0.35]           # vulstens utstick per 0,2 mm-skikt, nerifrån
+BEAD_Z0 = LID_Z - 3.6
+GROOVE_Z0, GROOVE_Z1 = BEAD_Z0 - 0.15, BEAD_Z0 + 0.2 * len(BEAD) + 0.1
+GROOVE_D = 0.55                                # spårets djup i väggen (vulsten når 0,35)
+NOTCH_W, NOTCH_D = 12.0, 1.2                   # mynt-skåra i överkanten vid huvudets front
 ARM_L, ARM_T, ARM_W, ARM_GAP = 8.5, 1.2, 6.0, 0.2   # arm: längd, tjocklek, bredd, spel mot väggen
 HOOK, HOOK_H, RAMP = 0.8, 1.5, 1.0                    # hakens utstick i väggen, höjd, sned infasning
 HOOK_Z0 = LID_Z - ARM_L                               # armens nederkant
@@ -156,9 +164,11 @@ def make_base():
     usb_z = BOARD_Z + BOARD_T + 1.0 + 1.6   # XIAO lödd platt mot kortet (ingen plastlist)
     slot = cq.Workplane("XZ").workplane(offset=-END_Y - 2.0).center(0, usb_z).slot2D(12.5, 7.0, 0).extrude(WALL + 6)
     base = base.cut(slot)
-    # Fönster i sidoväggen där lockets hakar klickar i (tryck in haken med en spik för att öppna)
-    for (x, y, (ux, uy)) in SNAPS:
-        base = base.cut(local(snap_window(), x, y, ux, uy))
+    # Snäppspår runt hela insidan av väggen (lockets vulst klickar i här)
+    base = base.cut(extrude_poly(INNER.buffer(GROOVE_D).difference(INNER.buffer(-0.5)), GROOVE_Z1 - GROOVE_Z0, GROOVE_Z0))
+    # Skåra i överkanten vid huvudets front: sätt in ett mynt/en nagel och bänd upp locket
+    fy = pcb.HEAD_R + GAP + WALL
+    base = base.cut(cq.Workplane("XY").workplane(offset=LID_Z - NOTCH_D).center(0, fy - 1.0).rect(NOTCH_W, 6.0).extrude(NOTCH_D + 1))
     try:
         base = base.faces("<Z").edges().fillet(1.0)
     except Exception:
@@ -172,13 +182,15 @@ def make_lid():
         lid = lid.faces(">Z").edges().fillet(1.2)
     except Exception:
         pass
-    lip = extrude_poly(INNER.buffer(-0.3).difference(INNER.buffer(-LIP_IN)), 2.0, LID_Z - 2.0)
-    lip = lip.cut(cq.Workplane("XY").workplane(offset=LID_Z - 2.2).center(0, END_Y + 1.0).rect(15.0, 4.0).extrude(2.4))  # fritt för USB-C
+    lip = extrude_poly(INNER.buffer(-LIP_GAP).difference(INNER.buffer(-LIP_IN)), LIP_H, LID_Z - LIP_H)
+    for k, out in enumerate(BEAD):                     # vulst byggd i 0,2 mm-skikt: sned undersida, brantare ovansida
+        z = BEAD_Z0 + 0.2 * k
+        lip = lip.union(extrude_poly(INNER.buffer(-LIP_GAP + out).difference(INNER.buffer(-LIP_IN + 0.3)), 0.2, z))
+    # fritt för USB-C vid gaveln
+    lip = lip.cut(cq.Workplane("XY").workplane(offset=LID_Z - LIP_H - 0.5).center(0, END_Y + 1.0).rect(16.0, 5.0).extrude(LIP_H - 2.0 + 0.5))
+    if MINDRE:   # fritt över Q1 (TO-92) vid högra sidan av huvudet
+        lip = lip.cut(cq.Workplane("XY").workplane(offset=LID_Z - LIP_H - 0.5).center(17.5, -22.0).rect(8.0, 9.0).extrude(LIP_H - 1.5 + 0.5))
     lid = lid.union(lip)
-    # Snäpparmar: läppen kapas runt armen så att den kan fjädra
-    for (x, y, (ux, uy)) in SNAPS:
-        lid = lid.cut(local(cq.Workplane("XY").box(4.0, ARM_W + 2.0, 2.6).translate((-1.0, 0, LID_Z - 1.3 - 0.01)), x, y, ux, uy))
-        lid = lid.union(local(snap_arm(), x, y, ux, uy))
     # Kragar runt knapphålen (styrning 4 mm i stället för 2,5)
     for (key, shape, size, flange, sym) in CAPS:
         x, y = cap_center(key)
@@ -261,11 +273,6 @@ def checks(base, lid):
         for j in range(i + 1, len(fl)):
             if fl[i][1].distance(fl[j][1]) < 0.3:
                 probs.append(f"flänsar {fl[i][0]} och {fl[j][0]} för nära")
-    for (x, y, (ux, uy)) in SNAPS:
-        pg = Point(x - ux * 1.0, y - uy * 1.0).buffer(ARM_W / 2 + 0.5)
-        for k, g in fl:
-            if pg.distance(g) < 0.3:
-                probs.append(f"snäpparm ({x:.0f},{y:.0f}) krockar med fläns {k}")
     lip_inner = INNER.buffer(-LIP_IN)
     for k, g in fl:
         if not lip_inner.buffer(-0.3).contains(g):

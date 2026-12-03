@@ -24,10 +24,11 @@ USB-C-öppningen sitter för XIAO lödd platt mot kortet (USB-mitt 15,2 mm från
 Kontrollerat mot krockar (dec 2026): summer max Ø12,2 × 6,5 mm (t.ex. PS1240), vibrationsmotor Ø10 × 2,7 mm, batteri max 6,3 mm tjockt, ben under kortet klippta till ~1,5 mm.
 
 ## Snäpplock (dec 2026)
-Locket trycks rakt ner och klickar fast med **4 snäpphakar** (två på huvudets sidor, två vid USB-änden) i fönster i sidoväggen. Inga skruvar i locket.
-Öppna: tryck in hakarna genom fönstren med en spik eller liten skruvmejsel och lyft locket.
-Skriv ut locket i **PETG** (tål böjningen bättre än PLA), upp och ner (`lock_utskrift.stl`).
+Locket har en 4 mm djup kant med en liten vulst runt om som klickar i ett spår på insidan av väggen, som en matlåda. Inga hål eller skruvar syns.
+Stäng: tryck ner locket runt om tills det klickar. Öppna: sätt ett mynt eller en nagel i skåran vid huvudets front och bänd upp.
+Skriv ut locket i PETG om möjligt, upp och ner (`lock_utskrift.stl`).
 Kretskortet skruvas fast i alla fem stöden med **5 st M2,5 × 6 självgängande** uppifrån, innan locket sätts på.
+Batteriet: lägg en bit dubbelhäftande skumtejp (ca 1 mm) under och ovanpå så det inte skramlar.
 
 ## Knappstyrning (dec 2026)
 Hålen i locket har 0,15 mm spel runt hattarna och en förhöjd krage (1,5 mm) runt varje knapp, så hatten styrs 4 mm i stället för 2,5 mm. Glappet uppåt är 0,15 mm.
