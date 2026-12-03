@@ -100,9 +100,9 @@ SNAPS = [  # (x, y, utåtriktning)
 ]
 # Snäppkant runt om: lockets läpp (4 mm djup) har en vulst som klickar i ett spår i väggen
 LIP_GAP = 0.15                                 # spel läpp–vägg
-LIP_H = 4.0
+LIP_H = 3.5                                   # går fritt över Q1 (TO-92) utan urtag
 BEAD = [0.15, 0.30, 0.45, 0.50, 0.35]           # vulstens utstick per 0,2 mm-skikt, nerifrån
-BEAD_Z0 = LID_Z - 3.6
+BEAD_Z0 = LID_Z - 3.1
 GROOVE_Z0, GROOVE_Z1 = BEAD_Z0 - 0.15, BEAD_Z0 + 0.2 * len(BEAD) + 0.1
 GROOVE_D = 0.55                                # spårets djup i väggen (vulsten når 0,35)
 NOTCH_W, NOTCH_D = 12.0, 1.2
@@ -196,6 +196,10 @@ def make_base():
     return base, usb_z
 
 
+def usb_top_z():
+    return BOARD_Z + BOARD_T + 1.0 + 1.6 + 3.5      # USB-hålets överkant
+
+
 def make_lid():
     lid = extrude_poly(OUTER, LID_T, LID_Z)
     try:
@@ -207,9 +211,7 @@ def make_lid():
         z = BEAD_Z0 + 0.2 * k
         lip = lip.union(extrude_poly(INNER.buffer(-LIP_GAP + out).difference(INNER.buffer(-LIP_IN + 0.3)), 0.2, z))
     # fritt för USB-C vid gaveln
-    lip = lip.cut(cq.Workplane("XY").workplane(offset=LID_Z - LIP_H - 0.5).center(0, END_Y + 1.0).rect(16.0, 5.0).extrude(LIP_H - 2.0 + 0.5))
-    if MINDRE:   # fritt över Q1 (TO-92) vid högra sidan av huvudet
-        lip = lip.cut(cq.Workplane("XY").workplane(offset=LID_Z - LIP_H - 0.5).center(17.5, -22.0).rect(8.0, 9.0).extrude(LIP_H - 1.5 + 0.5))
+    lip = lip.cut(cq.Workplane("XY").workplane(offset=LID_Z - LIP_H - 0.5).center(0, END_Y + 1.0).rect(16.0, 5.0).extrude((usb_top_z() + 0.2) - (LID_Z - LIP_H - 0.5)))
     lid = lid.union(lip)
     # Kragar runt knapphålen (styrning 4 mm i stället för 2,5)
     for (key, shape, size, flange, sym) in (CAPS if COLLAR_H > 0 else []):
