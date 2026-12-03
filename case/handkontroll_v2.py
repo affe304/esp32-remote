@@ -18,6 +18,10 @@ else:
 
 OUT = "out_mindre" if MINDRE else "out_v2"
 WALL = 2.2
+BASE_R = 3.5         # rundning runt botten
+LID_R = 2.8          # rundning på lockets överkant
+REVEAL = 0.6         # V-spår i skarven lock/låda
+DISH = 0.6           # skålade knapptoppar (djup)
 GAP = 0.5            # spel mellan kort och vägg
 FLOOR = 2.0
 BOARD_Z = 11.0       # kortets undersida (batteri + benlängd under)
@@ -34,8 +38,9 @@ CLR = 0.15                               # radiellt spel hatt-hål
 
 # Kortets kontur i modellens koordinater (Y uppåt)
 BOARD = sscale(pcb.BOARD, 1, -1, origin=(0, 0)).simplify(0.03)
+NECK_R = 10.0                                   # radie i övergången huvud–skaft
 BOARD_FULL = Polygon(BOARD.exterior)          # utan urtag, för lådans väggar
-OUTER = BOARD_FULL.buffer(GAP + WALL, 32).simplify(0.03)
+OUTER = BOARD_FULL.buffer(GAP + WALL, 32).buffer(NECK_R, 32).buffer(-NECK_R, 32).simplify(0.03)   # mjuk midja
 INNER = BOARD_FULL.buffer(GAP, 32).simplify(0.03)
 
 
@@ -50,6 +55,37 @@ def extrude_poly(poly, h, z0=0.0):
         hp = list(hole.coords)[:-1]
         wp = wp.cut(cq.Workplane("XY").workplane(offset=z0 - 0.1).polyline(hp).close().extrude(h + 0.2))
     return wp
+
+
+def shaped_slab(poly, z0, z1, r_bot=0.0, r_top=0.0, ch_bot=0.0, ch_top=0.0, step=0.2):
+    """Extruderad kontur med rundad/fasad under- och överkant, byggd i skikt (samma upplösning som skrivaren)."""
+    def inset(zc):
+        d = 0.0
+        if r_bot > 0 and zc - z0 < r_bot:
+            t = r_bot - (zc - z0)
+            d = max(d, r_bot - math.sqrt(max(r_bot ** 2 - t ** 2, 0)))
+        if r_top > 0 and z1 - zc < r_top:
+            t = r_top - (z1 - zc)
+            d = max(d, r_top - math.sqrt(max(r_top ** 2 - t ** 2, 0)))
+        if ch_bot > 0 and zc - z0 < ch_bot:
+            d = max(d, ch_bot - (zc - z0))
+        if ch_top > 0 and z1 - zc < ch_top:
+            d = max(d, ch_top - (z1 - zc))
+        return round(d, 3)
+    n = max(1, int(round((z1 - z0) / step)))
+    zs = [z0 + (z1 - z0) * i / n for i in range(n + 1)]
+    runs = []
+    for i in range(n):
+        d = inset((zs[i] + zs[i + 1]) / 2)
+        if runs and abs(runs[-1][2] - d) < 1e-6:
+            runs[-1][1] = zs[i + 1]
+        else:
+            runs.append([zs[i], zs[i + 1], d])
+    solid = None
+    for (a, b, d) in runs:
+        sl = extrude_poly(poly.buffer(-d, 32) if d > 0 else poly, b - a, a)
+        solid = sl if solid is None else solid.union(sl)
+    return solid
 
 
 def cyl(x, y, r, h, z0):
@@ -141,7 +177,7 @@ def tower_r(y):
 
 
 def make_base():
-    base = extrude_poly(OUTER, LID_Z)
+    base = shaped_slab(OUTER, 0.0, LID_Z, r_bot=BASE_R, ch_top=REVEAL)      # tvålform undertill, halva skuggspåret upptill
     base = base.cut(extrude_poly(INNER, LID_Z, FLOOR))
     # Kortstöd
     for (x, y) in HEAD_BOLTS:
@@ -173,10 +209,6 @@ def make_base():
     # Skåra i överkanten vid huvudets front: sätt in ett mynt/en nagel och bänd upp locket
     fy = pcb.HEAD_R + GAP + WALL
     base = base.cut(cq.Workplane("XY").workplane(offset=LID_Z - NOTCH_D).center(0, fy - 1.0).rect(NOTCH_W, 6.0).extrude(NOTCH_D + 1))
-    try:
-        base = base.faces("<Z").edges().fillet(1.0)
-    except Exception:
-        pass
     # Infällt remfäste under USB-C: kanal in från gaveln som möter ett hål underifrån.
     # Remmens tunna snodd träs in i gaveln, ut genom botten, runt bryggan och knyts/låses (som på mobiler/kameror).
     yo = END_Y - WALL                                  # gavelns utsida
@@ -201,11 +233,7 @@ def usb_top_z():
 
 
 def make_lid():
-    lid = extrude_poly(OUTER, LID_T, LID_Z)
-    try:
-        lid = lid.faces(">Z").edges().fillet(1.2)
-    except Exception:
-        pass
+    lid = shaped_slab(OUTER, LID_Z, TOP_Z, r_top=LID_R, ch_bot=REVEAL)     # rundad lockkant + andra halvan av skuggspåret
     lip = extrude_poly(INNER.buffer(-LIP_GAP).difference(INNER.buffer(-LIP_IN)), LIP_H, LID_Z - LIP_H)
     for k, out in enumerate(BEAD):                     # vulst byggd i 0,2 mm-skikt: sned undersida, brantare ovansida
         z = BEAD_Z0 + 0.2 * k
@@ -243,11 +271,11 @@ def dots(n):
             4: [(-d, -d), (d, -d), (-d, d), (d, d)], 5: [(-d, -d), (d, -d), (-d, d), (d, d), (0, 0)]}[n]
 
 
-def tri(cx, w, h, left=False):
+def tri(cx, w, h, left=False, t=1.0):
     pts = [(cx - w / 2, -h / 2), (cx - w / 2, h / 2), (cx + w / 2, 0)]
     if left:
         pts = [(cx + w / 2, -h / 2), (cx + w / 2, h / 2), (cx - w / 2, 0)]
-    return cq.Workplane("XY").polyline(pts).close().extrude(1.0)
+    return cq.Workplane("XY").polyline(pts).close().extrude(t)
 
 
 def make_cap(shape, size, flange, sym):
@@ -259,17 +287,27 @@ def make_cap(shape, size, flange, sym):
         cap = cq.Workplane("XY").rect(flange, flange).extrude(CAP_FLANGE).edges("|Z").fillet(2.5)
         cap = cap.union(cq.Workplane("XY").workplane(offset=CAP_FLANGE).rect(size, size).extrude(stem_h).edges("|Z").fillet(2.0))
     top = CAP_FLANGE + stem_h
-    cap = cap.faces(">Z").edges().fillet(0.8)
+    cap = cap.faces(">Z").edges().fillet(1.0)
+    dished = shape == "round"
+    if dished:
+        rd = size / 2 - 1.2
+        Rs = (rd ** 2 + DISH ** 2) / (2 * DISH)
+        cap = cap.cut(cq.Workplane("XY").sphere(Rs).rotate((0, 0, 0), (1, 0, 0), 90).translate((0, 0, top - DISH + Rs)))
+
+    def zs(r):  # ytans höjd på avstånd r från mitten
+        if not dished:
+            return top
+        return top - DISH + Rs - math.sqrt(max(Rs ** 2 - r ** 2, 0))
     sym_parts = []
     if isinstance(sym, int):
         for (dx, dy) in dots(sym):
-            sym_parts.append(cq.Workplane("XY").sphere(1.25).rotate((0, 0, 0), (1, 0, 0), 90).translate((dx, dy, top - 0.35)))   # punkt 0,9 mm hög
+            sym_parts.append(cq.Workplane("XY").sphere(1.25).rotate((0, 0, 0), (1, 0, 0), 90).translate((dx, dy, zs(math.hypot(dx, dy)) - 0.35)))
     elif sym == "play":
-        sym_parts.append(tri(0.8, 8.5, 10).edges("|Z").fillet(0.5).translate((0, 0, top - 0.01)))
+        sym_parts.append(tri(0.8, 8.5, 10, t=1.4).edges("|Z").fillet(0.5).translate((0, 0, zs(0) - 0.4)))
     elif sym in ("prev", "next"):
         left = sym == "prev"
         for cx in (-2.4, 2.4):
-            sym_parts.append(tri(cx, 4.6, 7, left).edges("|Z").fillet(0.4).translate((0, 0, top - 0.01)))
+            sym_parts.append(tri(cx, 4.6, 7, left, t=1.4).edges("|Z").fillet(0.4).translate((0, 0, zs(0) - 0.4)))
     elif sym in ("plus", "minus"):
         sym_parts.append(cq.Workplane("XY").rect(8, 2).extrude(1.0).edges("|Z").fillet(0.6).translate((0, 0, top - 0.01)))
         if sym == "plus":

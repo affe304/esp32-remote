@@ -42,3 +42,7 @@ Fokus framåt: **Mindre**-varianten (`VARIANT=mindre`).
 ## Lock 4 mm (dec 2026)
 Kragarna runt knapparna är borttagna (locket stod på dem vid utskrift → plattan hängde i luften). Locket är i stället 4 mm tjockt med plan ovansida: samma 4 mm styrning, skrivs ut upp och ner direkt på bädden utan stöd. Lådan blir 25,5 mm hög.
 Utskriftsfiler: underdel.stl, lock.stl (redan vänt för utskrift), knapp_*.stl.
+
+## Design (dec 2026)
+Rundad botten (R3,5), mjuk midja (R10), V-skuggspår 0,6 mm i skarven, rundad lockkant (R2,8), skålade runda knappar (0,6 mm).
+Utskrift för finish: lock med ovansidan ned på texturerad PEI-platta, underdel 0,12 mm lager, söm "baksida" (USB-änden), 3 väggar, matt filament. Två färger: mörk låda, ljusa knappar, orange PLAY.
