@@ -121,7 +121,7 @@ def make_base():
     base = base.union(cyl(*vb, 6.2, 1.5, FLOOR).cut(cyl(*vb, 5.3, 2, FLOOR)))
     # USB-C-öppning i nedre gaveln (XIAO platt på kortet: USB-mitt ca 2,6 mm över kortet)
     usb_z = BOARD_Z + BOARD_T + 1.0 + 1.6   # XIAO lödd platt mot kortet (ingen plastlist)
-    slot = cq.Workplane("XZ").workplane(offset=-END_Y + 0.5).center(0, usb_z).slot2D(12.5, 7.0, 0).extrude(WALL + 3)
+    slot = cq.Workplane("XZ").workplane(offset=-END_Y - 2.0).center(0, usb_z).slot2D(12.5, 7.0, 0).extrude(WALL + 6)
     base = base.cut(slot)
     # Spår för lockets flikar i gaveln (x = ±11,5)
     for sx in (-1, 1):
