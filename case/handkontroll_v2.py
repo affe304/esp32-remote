@@ -88,17 +88,35 @@ END_Y = -(pcb.TAIL_END + GAP)                              # nedre gavelns insid
 BOARD_SCREWS = HEAD_BOLTS + BOARD_SCREWS                    # alla fem: M2,5 × 6 självgängande uppifrån i stöden
 HEAD_BOLTS = []                                             # inga genomgående bultar längre
 
-# Locket: 4 st M2 × 6 vågrätt genom sidoväggen in i klossar under locket
+# Locket: 4 snäpphakar (armar under locket som klickar i fönster i sidoväggen)
 _ri = pcb.HEAD_R + GAP
 _a = math.radians(40)
-LID_SCREWS = [  # (x, y, utåtriktning)
+SNAPS = [  # (x, y, utåtriktning)
     (-_ri * math.cos(_a), -_ri * math.sin(_a), (-math.cos(_a), -math.sin(_a))),
     (_ri * math.cos(_a), -_ri * math.sin(_a), (math.cos(_a), -math.sin(_a))),
     (-(pcb.TAIL_W / 2 + GAP), -(pcb.TAIL_END - 15), (-1.0, 0.0)),
     ((pcb.TAIL_W / 2 + GAP), -(pcb.TAIL_END - 15), (1.0, 0.0)),
 ]
-SCREW_Z = LID_Z - 3.0
-BLOCK_H, BLOCK_D, BLOCK_W = 6.0, 5.0, 7.0
+ARM_L, ARM_T, ARM_W, ARM_GAP = 8.5, 1.2, 6.0, 0.2   # arm: längd, tjocklek, bredd, spel mot väggen
+HOOK, HOOK_H, RAMP = 0.8, 1.5, 1.0                    # hakens utstick i väggen, höjd, sned infasning
+HOOK_Z0 = LID_Z - ARM_L                               # armens nederkant
+
+
+def local(wp, x, y, ux, uy):
+    ang = math.degrees(math.atan2(uy, ux))
+    return wp.rotate((0, 0, 0), (0, 0, 1), ang).translate((x, y, 0))
+
+
+def snap_arm():
+    arm = cq.Workplane("XY").box(ARM_T, ARM_W, ARM_L + 0.5).translate((-ARM_GAP - ARM_T / 2, 0, HOOK_Z0 + (ARM_L + 0.5) / 2))
+    z0 = HOOK_Z0
+    prof = [(-ARM_GAP - 0.01, z0), (HOOK, z0 + RAMP), (HOOK, z0 + HOOK_H), (-ARM_GAP - 0.01, z0 + HOOK_H)]
+    hook = cq.Workplane("XZ").polyline(prof).close().extrude((ARM_W - 1.0) / 2, both=True)
+    return arm.union(hook)
+
+
+def snap_window():
+    return cq.Workplane("XY").box(WALL + 1.5, ARM_W + 1.0, HOOK_H + 0.35).translate(((WALL + 1.5) / 2 - 0.5, 0, HOOK_Z0 - 0.3 + (HOOK_H + 0.35) / 2))
 
 
 def standoff_r(y):
@@ -137,17 +155,9 @@ def make_base():
     usb_z = BOARD_Z + BOARD_T + 1.0 + 1.6   # XIAO lödd platt mot kortet (ingen plastlist)
     slot = cq.Workplane("XZ").workplane(offset=-END_Y - 2.0).center(0, usb_z).slot2D(12.5, 7.0, 0).extrude(WALL + 6)
     base = base.cut(slot)
-    # Hål i sidoväggen för lockets skruvar (M2: 2,4 mm hål, försänkt för skallen)
-    for (x, y, (ux, uy)) in LID_SCREWS:
-        ang = math.degrees(math.atan2(uy, ux))
-        hole = cq.Workplane("YZ").circle(1.2).extrude(WALL + 6).translate((-2, 0, 0))
-        cb = cq.Workplane("YZ").circle(2.2).extrude(4).translate((WALL - 1.0, 0, 0))
-        hc = hole.union(cb).rotate((0, 0, 0), (0, 0, 1), ang).translate((x, y, SCREW_Z))
-        base = base.cut(hc)
-    # Spår för lockets flikar i gaveln (x = ±11,5)
-    for sx in (-1, 1):
-        g = cq.Workplane("XY").workplane(offset=LID_Z - 1.9).center(sx * 11.5, END_Y - 0.7).rect(6.4, 1.6).extrude(1.5)
-        base = base.cut(g)
+    # Fönster i sidoväggen där lockets hakar klickar i (tryck in haken med en spik för att öppna)
+    for (x, y, (ux, uy)) in SNAPS:
+        base = base.cut(local(snap_window(), x, y, ux, uy))
     try:
         base = base.faces("<Z").edges().fillet(1.0)
     except Exception:
@@ -164,18 +174,10 @@ def make_lid():
     lip = extrude_poly(INNER.buffer(-0.3).difference(INNER.buffer(-LIP_IN)), 2.0, LID_Z - 2.0)
     lip = lip.cut(cq.Workplane("XY").workplane(offset=LID_Z - 2.2).center(0, END_Y + 1.0).rect(15.0, 4.0).extrude(2.4))  # fritt för USB-C
     lid = lid.union(lip)
-    # Flikar som hakar i gavelns spår
-    for sx in (-1, 1):
-        lid = lid.union(cq.Workplane("XY").workplane(offset=LID_Z - 1.7).center(sx * 11.5, END_Y + 0.2).rect(6.0, 1.8).extrude(1.1))
-    # Klossar som går ner längs väggen; lockskruvarna går vågrätt in i dem (styrhål 1,6 mm)
-    for (x, y, (ux, uy)) in LID_SCREWS:
-        ang = math.degrees(math.atan2(uy, ux))
-        blk = cq.Workplane("XY").box(BLOCK_D + 1.0, BLOCK_W, BLOCK_H).translate((-BLOCK_D / 2 + 0.5, 0, LID_Z - BLOCK_H / 2))
-        blk = blk.edges("|X").fillet(1.0)
-        pilot = cq.Workplane("YZ").circle(0.8).extrude(BLOCK_D + 1).translate((-BLOCK_D - 0.5, 0, SCREW_Z))
-        blk = blk.cut(pilot).rotate((0, 0, 0), (0, 0, 1), ang).translate((x, y, 0))
-        blk = blk.intersect(extrude_poly(INNER.buffer(-0.2), BLOCK_H + 1, LID_Z - BLOCK_H - 0.5))
-        lid = lid.union(blk)
+    # Snäpparmar: läppen kapas runt armen så att den kan fjädra
+    for (x, y, (ux, uy)) in SNAPS:
+        lid = lid.cut(local(cq.Workplane("XY").box(4.0, ARM_W + 2.0, 2.6).translate((-1.0, 0, LID_Z - 1.3 - 0.01)), x, y, ux, uy))
+        lid = lid.union(local(snap_arm(), x, y, ux, uy))
     # Knapphål
     for (key, shape, size, flange, sym) in CAPS:
         x, y = cap_center(key)
@@ -245,11 +247,11 @@ def checks(base, lid):
         for j in range(i + 1, len(fl)):
             if fl[i][1].distance(fl[j][1]) < 0.3:
                 probs.append(f"flänsar {fl[i][0]} och {fl[j][0]} för nära")
-    for (x, y, (ux, uy)) in LID_SCREWS:
-        pg = Point(x - ux * BLOCK_D / 2, y - uy * BLOCK_D / 2).buffer(BLOCK_W / 2 + 0.5)
+    for (x, y, (ux, uy)) in SNAPS:
+        pg = Point(x - ux * 1.0, y - uy * 1.0).buffer(ARM_W / 2 + 0.5)
         for k, g in fl:
             if pg.distance(g) < 0.3:
-                probs.append(f"kloss ({x:.0f},{y:.0f}) krockar med fläns {k}")
+                probs.append(f"snäpparm ({x:.0f},{y:.0f}) krockar med fläns {k}")
     lip_inner = INNER.buffer(-LIP_IN)
     for k, g in fl:
         if not lip_inner.buffer(-0.3).contains(g):
