@@ -9,9 +9,14 @@ from shapely.geometry import Point
 from shapely.affinity import scale as sscale
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pcb"))
-import pcb  # noqa: E402  (kortets kontur, knappar och hål)
+VARIANT = os.environ.get("VARIANT", "nu")       # "nu" eller "mindre"
+MINDRE = VARIANT == "mindre"
+if MINDRE:
+    import pcb_mindre as pcb  # noqa: E402
+else:
+    import pcb  # noqa: E402  (kortets kontur, knappar och hål)
 
-OUT = "out_v2"
+OUT = "out_mindre" if MINDRE else "out_v2"
 WALL = 2.2
 GAP = 0.5            # spel mellan kort och vägg
 FLOOR = 2.0
@@ -66,9 +71,27 @@ def cap_center(key):
     return P(x, y)
 
 
-HEAD_BOLTS = [P(-18, -24), P(18, -24), P(0, 32.0)]       # genom botten in i lockets insatser
-BOARD_SCREWS = [P(0, 72.5), P(0, 128.5)]                  # kortet skruvas i botten (M2,5 självgängande)
-END_Y = -(152.0 + GAP)                                     # nedre gavelns insida (vid USB-C)
+if MINDRE:
+    HEAD_BOLTS = [P(-13.5, -13.5), P(13.5, -13.5), P(-14.5, 14.5)]
+    BOARD_SCREWS = [P(0, 63.25), P(0, 98.25)]
+    BATT = (51.0, 21.0)            # LiPo 602050 tvärs under huvudet
+    BZ_VB = (P(-9.5, 80), P(9.5, 80))
+    LIP_IN = 1.4
+else:
+    HEAD_BOLTS = [P(-18, -24), P(18, -24), P(0, 32.0)]       # genom botten in i lockets insatser
+    BOARD_SCREWS = [P(0, 72.5), P(0, 128.5)]                  # kortet skruvas i botten (M2,5 självgängande)
+    BATT = (61.0, 31.0)            # LiPo 603060
+    BZ_VB = (P(-9.5, 100), P(9.5, 100))
+    LIP_IN = 1.8
+END_Y = -(pcb.TAIL_END + GAP)                              # nedre gavelns insida (vid USB-C)
+
+
+def standoff_r(y):
+    return 2.8 if MINDRE else 3.5
+
+
+def tower_r(y):
+    return 3.0 if (MINDRE or y <= 0) else 3.5
 
 
 def make_base():
@@ -76,21 +99,21 @@ def make_base():
     base = base.cut(extrude_poly(INNER, LID_Z, FLOOR))
     # Kortstöd
     for (x, y) in HEAD_BOLTS:
-        base = base.union(cyl(x, y, 3.5, BOARD_Z - FLOOR, FLOOR))
+        base = base.union(cyl(x, y, standoff_r(y), BOARD_Z - FLOOR, FLOOR))
         base = base.cut(cyl(x, y, 1.45, BOARD_Z + 1, -0.5))
         base = base.cut(cyl(x, y, 2.6, 1.6, -0.01))            # försänkning för skruvskallen
     for (x, y) in BOARD_SCREWS:
         base = base.union(cyl(x, y, 3.0, BOARD_Z - FLOOR, FLOOR))
         base = base.cut(cyl(x, y, 1.1, 8.0, BOARD_Z - 7.9))      # styrhål för M2,5 självgängande
     # Batterifack (LiPo 603060 liggande tvärs i huvudet): hörnlister, öppna för kablar
-    bw, bh = 61.0, 31.0
+    bw, bh = BATT
     for sx in (-1, 1):
         for sy in (-1, 1):
             cx, cy = sx * (bw / 2 + 0.6), sy * (bh / 2 + 0.6)
             base = base.union(cq.Workplane("XY").workplane(offset=FLOOR).center(cx, cy - sy * 4).rect(1.2, 8).extrude(4))
             base = base.union(cq.Workplane("XY").workplane(offset=FLOOR).center(cx - sx * 4, cy).rect(8, 1.2).extrude(4))
     # Summer (vänster) och vibrationsmotor (höger) i svansen
-    bz, vb = P(-9.5, 100), P(9.5, 100)
+    bz, vb = BZ_VB
     base = base.union(cyl(*bz, 7.0, 2.0, FLOOR).cut(cyl(*bz, 6.2, 3, FLOOR)))
     for (dx, dy) in [(0, 0)] + [(3 * math.cos(a), 3 * math.sin(a)) for a in [i * math.pi / 3 for i in range(6)]]:
         base = base.cut(cyl(bz[0] + dx, bz[1] + dy, 0.8, FLOOR + 1, -0.5))
@@ -116,14 +139,14 @@ def make_lid():
         lid = lid.faces(">Z").edges().fillet(1.2)
     except Exception:
         pass
-    lip = extrude_poly(INNER.buffer(-0.3).difference(INNER.buffer(-1.8)), 2.0, LID_Z - 2.0)
+    lip = extrude_poly(INNER.buffer(-0.3).difference(INNER.buffer(-LIP_IN)), 2.0, LID_Z - 2.0)
     lid = lid.union(lip)
     # Flikar som hakar i gavelns spår
     for sx in (-1, 1):
         lid = lid.union(cq.Workplane("XY").workplane(offset=LID_Z - 1.7).center(sx * 11.5, END_Y + 0.2).rect(6.0, 1.8).extrude(1.1))
     # Torn med insats (M2,5) som skruvarna underifrån går in i
     for (x, y) in HEAD_BOLTS:
-        r = 3.5 if y > 0 else 3.0
+        r = tower_r(y)
         post = cyl(x, y, r, LID_Z - (BOARD_Z + BOARD_T + 0.1), BOARD_Z + BOARD_T + 0.1)
         post = post.cut(cyl(x, y, 1.75, 5.5, BOARD_Z + BOARD_T))
         lid = lid.union(post)
@@ -191,18 +214,22 @@ def checks(base, lid):
     fl = []
     for (key, shape, size, flange, sym) in CAPS:
         x, y = cap_center(key)
-        g = Point(x, y).buffer(flange / 2) if shape == "round" else box(x - flange / 2, y - flange / 2, x + flange / 2, y + flange / 2)
+        g = Point(x, y).buffer(flange / 2) if shape == "round" else box(x - flange / 2, y - flange / 2, x + flange / 2, y + flange / 2).buffer(-2.5).buffer(2.5)
         fl.append((key, g))
     for i in range(len(fl)):
         for j in range(i + 1, len(fl)):
             if fl[i][1].distance(fl[j][1]) < 0.3:
                 probs.append(f"flänsar {fl[i][0]} och {fl[j][0]} för nära")
     for (x, y) in HEAD_BOLTS:
-        r = 3.5 if y > 0 else 3.0
+        r = tower_r(y)
         pg = Point(x, y).buffer(r)
         for k, g in fl:
             if pg.distance(g) < 0.3:
                 probs.append(f"torn ({x},{y}) krockar med fläns {k}")
+    lip_inner = INNER.buffer(-LIP_IN)
+    for k, g in fl:
+        if not lip_inner.buffer(-0.3).contains(g):
+            probs.append(f"fläns {k} krockar med lockets kant")
     v = base.intersect(lid)
     if v.vals() and v.val().Volume() > 0.01:
         probs.append(f"underdel och lock överlappar {v.val().Volume():.2f} mm3")
