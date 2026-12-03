@@ -38,3 +38,7 @@ Kraven är tajta: provskriv först en knapp och locket. Om en hatt kärvar, slip
 Infällt remfäste under USB-C: en kanal (4,5 × 3 mm) in från gaveln möter ett hål (Ø3,5) i botten, med en 3 mm brygga emellan.
 Trä in remmens tunna snodd-ögla i gaveln, dra ut den genom hålet i botten med en nål eller pincett, och för remmen genom öglan.
 Fokus framåt: **Mindre**-varianten (`VARIANT=mindre`).
+
+## Lock 4 mm (dec 2026)
+Kragarna runt knapparna är borttagna (locket stod på dem vid utskrift → plattan hängde i luften). Locket är i stället 4 mm tjockt med plan ovansida: samma 4 mm styrning, skrivs ut upp och ner direkt på bädden utan stöd. Lådan blir 25,5 mm hög.
+Utskriftsfiler: underdel.stl, lock.stl (redan vänt för utskrift), knapp_*.stl.
