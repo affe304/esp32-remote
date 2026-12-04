@@ -208,7 +208,35 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             "Gemini" to (ctx.packageManager.getLaunchIntentForPackage("com.google.android.apps.bard") ?: Intent()),
         )
         controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
-        RemoteLink.scope.launch { UnlockActivity.unlock(ctx); startVoice(tries) }
+        RemoteLink.scope.launch {
+            val open = UnlockActivity.unlock(ctx)
+            if (open && geminiLive()) return@launch
+            startVoice(tries)
+        }
+    }
+
+    /** Öppnar Gemini och trycker på Live, så att man kan prata fritt med assistenten. */
+    private suspend fun geminiLive(): Boolean {
+        val gemini = "com.google.android.apps.bard"
+        val launch = ctx.packageManager.getLaunchIntentForPackage(gemini) ?: return false
+        if (!PlayClicker.isEnabled(ctx)) {
+            RemoteLink.report("Slå på tillgänglighetstjänsten för att starta Gemini Live", true)
+            return false
+        }
+        PlayClicker.arm(gemini, 8_000, liveButton = true)
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        try { ctx.startActivity(launch) } catch (_: Exception) { PlayClicker.disarm(); return false }
+        for (n in 0 until 20) {
+            delay(400)
+            PlayClicker.poke()
+            if (PlayClicker.clicked) {
+                RemoteLink.report("Gemini Live startad – prata på")
+                return true
+            }
+        }
+        PlayClicker.disarm()
+        RemoteLink.report("Hittade inte Live-knappen i Gemini – startar vanliga assistenten", true)
+        return false
     }
 
     private fun startVoice(tries: List<Pair<String, Intent>>) {
