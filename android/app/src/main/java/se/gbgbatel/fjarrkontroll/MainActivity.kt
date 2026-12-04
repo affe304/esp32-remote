@@ -249,6 +249,30 @@ fun App() {
             }
         }
 
+        // ---- Låst telefon ----
+        item {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("När telefonen är låst", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(
+                        "Play/paus, nästa, volym, klocka och samtal fungerar alltid. Med PIN-lås startar app-knapparna " +
+                            "uppspelningen i bakgrunden utan att öppna appen. Vill du att appar och länkar öppnas som vanligt: " +
+                            "lägg till fjärrkontrollen som betrodd enhet, så hålls telefonen upplåst medan den är ansluten.",
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        "Samsung: Inställningar → Låsskärm och AOD → Extend Unlock (Smart Lock) → Betrodda enheter → Lägg till → Fjärrkontroll.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    )
+                    OutlinedButton(onClick = {
+                        try { ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } catch (_: Exception) {
+                            ctx.startActivity(Intent(Settings.ACTION_SETTINGS))
+                        }
+                    }) { Text("Öppna låsinställningar") }
+                }
+            }
+        }
+
         item { FirmwareCard(scope) }
 
         item { DevicePreview(buttons) }

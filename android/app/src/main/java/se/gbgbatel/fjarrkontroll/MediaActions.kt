@@ -186,9 +186,13 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
         speak("Ringer ${a.name.ifBlank { a.param }}")
         controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
-        val i = Intent(Intent.ACTION_CALL, Uri.parse("tel:" + a.param.filter { it.isDigit() || it == '+' }))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { ctx.startActivity(i) } catch (_: Exception) { speak("Kunde inte ringa") }
+        val uri = Uri.parse("tel:" + a.param.filter { it.isDigit() || it == '+' })
+        try {
+            // Fungerar även när telefonen är låst
+            (ctx.getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager).placeCall(uri, android.os.Bundle())
+        } catch (_: Exception) {
+            try { ctx.startActivity(Intent(Intent.ACTION_CALL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { speak("Kunde inte ringa") }
+        }
     }
 
     /** Startar telefonens röstassistent. Provar flera sätt, eftersom telefoner skiljer sig åt. */
@@ -204,6 +208,10 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             "Gemini" to (ctx.packageManager.getLaunchIntentForPackage("com.google.android.apps.bard") ?: Intent()),
         )
         controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
+        RemoteLink.scope.launch { UnlockActivity.unlock(ctx); startVoice(tries) }
+    }
+
+    private fun startVoice(tries: List<Pair<String, Intent>>) {
         for ((name, i) in tries) {
             if (i.action == null && i.component == null) continue
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -231,6 +239,25 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         controllers().filter { it.packageName != pkg && isPlaying(it) }.forEach { it.transportControls.pause() }
         if (pkg != null) prefs.currentPkg = pkg
         speak(name)
+
+        // Låst telefon: tänd och lås upp om det går utan PIN, annars spela i bakgrunden utan att öppna appen.
+        val canOpen = UnlockActivity.unlock(ctx)
+        if (!canOpen) {
+            if (pkg == null) { speak("Lås upp telefonen för att öppna länken"); return }
+            RemoteLink.report("Telefonen är låst – startar $name i bakgrunden")
+            mediaButtonTo(pkg, KeyEvent.KEYCODE_MEDIA_PLAY)
+            var ok = false
+            for (n in 0 until 25) {
+                delay(400)
+                val c = controllerFor(pkg) ?: continue
+                if (playUri != null && n >= 2) { c.transportControls.playFromUri(playUri, android.os.Bundle()); delay(2500) }
+                if (!isPlaying(controllerFor(pkg))) controllerFor(pkg)?.transportControls?.play()
+                delay(800)
+                if (isPlaying(controllerFor(pkg))) { ok = true; break }
+            }
+            if (ok) announceTitle(pkg) else speak("Lås upp telefonen för att starta $name")
+            return
+        }
 
         // Länk + tillgänglighetstjänsten på: tryck på appens egen Spela-knapp.
         val useClicker = intent != null && pkg != null && PlayClicker.isEnabled(ctx)
