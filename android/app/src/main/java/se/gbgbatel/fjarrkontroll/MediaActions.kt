@@ -196,7 +196,12 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     /** Startar telefonens röstassistent. Provar flera sätt, eftersom telefoner skiljer sig åt. */
+    private var lastVoice = 0L
+
     private fun voice() {
+        val now = System.currentTimeMillis()
+        if (now - lastVoice < 4000) { DebugLog.log("Röstknappen: ignorerar upprepat tryck"); return }
+        lastVoice = now
         val google = "com.google.android.googlequicksearchbox"
         val tries = listOf(
             // Som "Hey Google": assistenten startar direkt i lyssnande läge
@@ -228,9 +233,17 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             if (ri == null) continue
             try {
                 ctx.startActivity(i)
-                RemoteLink.report("ChatGPT röstläge startat – prata på")
-                return true
-            } catch (_: Exception) { }
+            } catch (e: Exception) { DebugLog.log("ChatGPT $action gick inte: ${e.message}"); continue }
+            // Öppnade ChatGPT bara vanliga chatten? Tryck då på röstknappen (kräver tillgänglighetstjänsten).
+            if (PlayClicker.isEnabled(ctx)) {
+                PlayClicker.arm(gpt, 6_000, voiceButton = true)
+                for (n in 0 until 15) { delay(400); PlayClicker.poke(); if (PlayClicker.clicked) break }
+                PlayClicker.disarm()
+            } else {
+                RemoteLink.report("Slå på tillgänglighetstjänsten så kan appen trycka på ChatGPT:s röstknapp", true)
+            }
+            RemoteLink.report("ChatGPT startad")
+            return true
         }
         if (!unlocked || !PlayClicker.isEnabled(ctx)) return false
         PlayClicker.arm(gpt, 8_000, voiceButton = true)

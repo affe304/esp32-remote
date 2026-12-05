@@ -63,7 +63,8 @@ class PlayClicker : AccessibilityService() {
 
     private val liveRe = Regex("""(^|\s)live($|\s)""")
     private fun isLive(l: String) = l.length <= 40 && liveRe.containsMatchIn(l) && !l.contains("avsluta") && !l.contains("end")
-    private fun isVoice(l: String) = l.length <= 40 && (l.contains("röstläge") || l.contains("voice mode") ||
+    private fun stopWord(l: String) = listOf("avsluta", "stäng", "stopp", "end ", "stop", "close", "exit").any { l.contains(it) }
+    private fun isVoice(l: String) = l.length <= 40 && !stopWord(l) && (l.contains("röstläge") || l.contains("voice mode") ||
         l.contains("starta röst") || l.contains("start voice") || l == "röst" || l == "voice" || l.contains("röstchatt"))
     private fun isPlay(l: String) = l in exact || l.startsWith("spela ") || l.startsWith("play ") || l.startsWith("lyssna ")
 
