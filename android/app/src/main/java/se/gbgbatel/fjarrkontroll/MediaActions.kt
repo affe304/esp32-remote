@@ -264,7 +264,8 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
         if (!unlocked || !PlayClicker.isEnabled(ctx)) return false
         PlayClicker.arm(gpt, 8_000, voiceButton = true)
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Starta ChatGPT från början varje gång (annars hamnar man i förra samtalet där röstknappen kan saknas)
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         try { ctx.startActivity(launch) } catch (_: Exception) { PlayClicker.disarm(); return false }
         for (n in 0 until 20) {
             delay(400)
