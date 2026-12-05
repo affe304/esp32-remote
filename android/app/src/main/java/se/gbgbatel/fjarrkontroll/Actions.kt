@@ -14,7 +14,7 @@ enum class ActionType(val title: String, val hint: String) {
     NEXT("Nästa", "Nästa låt eller kapitel"),
     PREV("Föregående", "Föregående låt eller kapitel"),
     CALL("Ring en kontakt", "Ringer upp direkt"),
-    VOICE("Röstassistent", "Startar Gemini Live så att man kan prata fritt (annars Googles röstassistent)"),
+    VOICE("Röstassistent", "Startar ChatGPT:s röstläge så att man kan prata fritt (annars Gemini/Google)"),
     NONE("Ingenting", "Knappen gör inget"),
 }
 

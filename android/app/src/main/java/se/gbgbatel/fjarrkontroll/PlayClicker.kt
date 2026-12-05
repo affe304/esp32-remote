@@ -17,7 +17,7 @@ class PlayClicker : AccessibilityService() {
         @Volatile private var instance: PlayClicker? = null
         @Volatile private var pendingPkg: String? = null
         @Volatile private var deadline = 0L
-        @Volatile private var live = false
+        @Volatile private var mode = 0   // 0 = Spela, 1 = Gemini Live, 2 = röstläge (ChatGPT)
         @Volatile var clicked = false
             private set
 
@@ -27,8 +27,8 @@ class PlayClicker : AccessibilityService() {
         }
 
         /** Vänta på att [pkg] visar en Spela-knapp och tryck på den (inom [ms]). */
-        fun arm(pkg: String, ms: Long = 10_000, liveButton: Boolean = false) {
-            live = liveButton
+        fun arm(pkg: String, ms: Long = 10_000, liveButton: Boolean = false, voiceButton: Boolean = false) {
+            mode = if (voiceButton) 2 else if (liveButton) 1 else 0
             clicked = false
             pendingPkg = pkg
             deadline = System.currentTimeMillis() + ms
@@ -57,6 +57,8 @@ class PlayClicker : AccessibilityService() {
 
     private val liveRe = Regex("""(^|\s)live($|\s)""")
     private fun isLive(l: String) = l.length <= 40 && liveRe.containsMatchIn(l) && !l.contains("avsluta") && !l.contains("end")
+    private fun isVoice(l: String) = l.length <= 40 && (l.contains("röstläge") || l.contains("voice mode") ||
+        l.contains("starta röst") || l.contains("start voice") || l == "röst" || l == "voice" || l.contains("röstchatt"))
     private fun isPlay(l: String) = l in exact || l.startsWith("spela ") || l.startsWith("play ") || l.startsWith("lyssna ")
 
     private fun label(n: AccessibilityNodeInfo): String =
@@ -67,7 +69,7 @@ class PlayClicker : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != p) return
         val screen = Rect().also { root.getBoundsInScreen(it) }
-        val limit = if (live) screen.bottom + 1.0 else screen.top + screen.height() * 0.72   // inte minispelaren längst ner
+        val limit = if (mode != 0) screen.bottom + 1.0 else screen.top + screen.height() * 0.72   // inte minispelaren längst ner
 
         var best: AccessibilityNodeInfo? = null
         var bestTop = Int.MAX_VALUE
@@ -78,7 +80,7 @@ class PlayClicker : AccessibilityService() {
             val n = queue.removeFirst()
             seen++
             val l = label(n)
-            if (l.isNotEmpty() && n.isVisibleToUser && (if (live) isLive(l) else isPlay(l))) {
+            if (l.isNotEmpty() && n.isVisibleToUser && (when (mode) { 1 -> isLive(l); 2 -> isVoice(l); else -> isPlay(l) })) {
                 val r = Rect().also { n.getBoundsInScreen(it) }
                 if (r.centerY() < limit && r.top < bestTop) { best = n; bestTop = r.top }
             }

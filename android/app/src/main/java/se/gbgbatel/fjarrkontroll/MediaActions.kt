@@ -210,9 +210,37 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
         RemoteLink.scope.launch {
             val open = UnlockActivity.unlock(ctx)
+            if (chatGptVoice(open)) return@launch
             if (open && geminiLive()) return@launch
             startVoice(tries)
         }
+    }
+
+    /** ChatGPT:s röstläge: som assistent (öppnar direkt i röstläge), annars appen + röstknappen. */
+    private suspend fun chatGptVoice(unlocked: Boolean): Boolean {
+        val gpt = "com.openai.chatgpt"
+        val launch = ctx.packageManager.getLaunchIntentForPackage(gpt) ?: return false
+        for (action in listOf(Intent.ACTION_ASSIST, "android.intent.action.VOICE_ASSIST", Intent.ACTION_VOICE_COMMAND)) {
+            val i = Intent(action).setPackage(gpt).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (ctx.packageManager.resolveActivity(i, 0) == null) continue
+            try {
+                ctx.startActivity(i)
+                RemoteLink.report("ChatGPT röstläge startat – prata på")
+                return true
+            } catch (_: Exception) { }
+        }
+        if (!unlocked || !PlayClicker.isEnabled(ctx)) return false
+        PlayClicker.arm(gpt, 8_000, voiceButton = true)
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { ctx.startActivity(launch) } catch (_: Exception) { PlayClicker.disarm(); return false }
+        for (n in 0 until 20) {
+            delay(400)
+            PlayClicker.poke()
+            if (PlayClicker.clicked) { RemoteLink.report("ChatGPT röstläge startat – prata på"); return true }
+        }
+        PlayClicker.disarm()
+        RemoteLink.report("Hittade inte röstknappen i ChatGPT", true)
+        return true   // ChatGPT är i alla fall öppet
     }
 
     /** Öppnar Gemini och trycker på Live, så att man kan prata fritt med assistenten. */
