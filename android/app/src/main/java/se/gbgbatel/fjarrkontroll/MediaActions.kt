@@ -445,12 +445,17 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                 controllerFor(SPOTIFY)?.transportControls?.playFromUri(uri, android.os.Bundle())
             },
         )
-        for ((how, run) in tries) {
+        // Börja med sättet som fungerade förra gången, så går det fort.
+        val prefs = ctx.getSharedPreferences("spotify", Context.MODE_PRIVATE)
+        val best = prefs.getString("method", null)
+        val ordered = tries.sortedBy { if (it.first == best) 0 else 1 }
+        for ((how, run) in ordered) {
             try { run(); DebugLog.log("Spotify: provade $how") } catch (e: Exception) { DebugLog.log("Spotify: $how gick inte: ${e.javaClass.simpleName} ${e.message}"); continue }
-            val ok = waitStarted(oldTitle, 6000)
+            val ok = waitStarted(oldTitle, if (how == best) 5000 else 3500)
             val c = controllerFor(SPOTIFY)
             DebugLog.log("Spotify efter $how: spelar=${isPlaying(c)} titel=${title(c)} state=${c?.playbackState?.state}")
             if (ok) {
+                prefs.edit().putString("method", how).apply()
                 RemoteLink.report("Spotify spelar \"$name\" (sätt: $how)")
                 announceTitle(SPOTIFY)
                 return true
