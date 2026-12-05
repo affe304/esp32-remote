@@ -167,12 +167,16 @@ fun App() {
         }
     }
 
+    var mediaMask by remember { mutableStateOf(0x1F) }
+
     LaunchedEffect(Unit) { link.checkLatest() }
 
     LaunchedEffect(link.connected) {
         if (link.connected) {
             try {
-                parseConfig(link.ble.read()).forEachIndexed { i, b -> if (b != null && i < 5) buttons[i] = b }
+                val txt = link.ble.read()
+                parseConfig(txt).forEachIndexed { i, b -> if (b != null && i < 5) buttons[i] = b }
+                txt.lines().firstOrNull { it.startsWith("M;") }?.substring(2)?.trim()?.toIntOrNull()?.let { mediaMask = it }
             } catch (e: Throwable) { link.report("Kunde inte läsa knapparna: ${e.message}", true) }
         }
     }
@@ -297,6 +301,27 @@ fun App() {
         }
 
         item { DevicePreview(buttons) }
+
+        // ---- Mediaknappar på skärmen ----
+        item {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("Mediaknappar på skärmen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Stäng av de du inte använder. Utan mediaknappar får snabbknapparna hela skärmen.", fontSize = 14.sp)
+                    listOf("Föregående", "Play/paus", "Nästa", "Volym ner", "Volym upp").forEachIndexed { i, t ->
+                        SwitchRow(t, (mediaMask shr i) and 1 == 1, enabled = link.connected) { on ->
+                            mediaMask = if (on) mediaMask or (1 shl i) else mediaMask and (1 shl i).inv()
+                            val m = mediaMask
+                            scope.launch {
+                                try { link.ble.write("MEDIA $m"); link.report("Mediaknapparna uppdaterade") }
+                                catch (e: Throwable) { link.report("Kunde inte spara: ${e.message}", true) }
+                            }
+                        }
+                    }
+                    if (!link.connected) Text("Anslut fjärrkontrollen för att ändra.", fontSize = 13.sp)
+                }
+            }
+        }
 
         items(5) { i ->
             ButtonCard(

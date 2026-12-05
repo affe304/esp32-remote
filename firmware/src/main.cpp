@@ -221,10 +221,14 @@ static const uint16_t mediaUsage[5] = {0x00B6, 0x00CD, 0x00B5, 0x00EA, 0x00E9};
 #define MOD_HIDDEN 0x80   // "visa ej" från appen: knappen döljs, de andra delar på platsen
 
 bool quickHidden(int i) { return quickButtons[i].modifier & MOD_HIDDEN; }
+uint8_t mediaMask = 0x1F;   // vilka mediaknappar som visas (bit 0 = bakåt … bit 4 = volym upp), ställs från appen
 
 void buildLayout() {
   const int16_t margin = 10, gap = 8;
-  const int16_t area = 5 * 64 + 4 * gap;           // höjden som snabbknapparna delar på
+  int m = 0;
+  for (int i = 0; i < 5; i++) if (mediaMask & (1 << i)) m++;
+  // utan mediaknappar får snabbknapparna hela höjden
+  const int16_t area = m ? 5 * 64 + 4 * gap : (int16_t)(480 - (TOP_H + 10) - 8);
   int16_t y = TOP_H + 10;
   int n = 0;
   for (int i = 0; i < 5; i++) if (!quickHidden(i)) n++;
@@ -236,11 +240,14 @@ void buildLayout() {
   }
   y = TOP_H + 10 + area + gap;
   const int16_t mGap = 6;
-  const int16_t mW = (SCR_W - 2 * margin - 4 * mGap) / 5;
+  const int16_t mW = m ? (int16_t)((SCR_W - 2 * margin - (m - 1) * mGap) / m) : 0;
   const int16_t mY = y + 2;
   const int16_t mH = 480 - mY - 8;
+  int k = 0;
   for (int i = 0; i < 5; i++) {
-    mediaRects[i] = {(int16_t)(margin + i * (mW + mGap)), mY, mW, mH};
+    if (!(mediaMask & (1 << i))) { mediaRects[i] = {0, 0, 0, 0}; continue; }
+    mediaRects[i] = {(int16_t)(margin + k * (mW + mGap)), mY, mW, mH};
+    k++;
   }
 }
 
@@ -368,6 +375,7 @@ std::string serializeConfig() {
     out += buttonLine(quickButtons[i]);
     if (i < 4) out += "\n";
   }
+  out += "\nM;" + std::to_string(mediaMask);
   return out;
 }
 
@@ -401,6 +409,7 @@ void saveConfig() {
 void loadConfig() {
   memcpy(quickButtons, defaultButtons, sizeof(quickButtons));
   prefs.begin("remote", false);
+  mediaMask = prefs.getUChar("media", 0x1F) & 0x1F;
   String cfg = prefs.getString("cfg", "");
   int start = 0;
   for (int i = 0; i < 5 && start < (int)cfg.length(); i++) {
@@ -521,6 +530,7 @@ void drawMediaIcon(int i, int16_t cx, int16_t cy, uint16_t c) {
 
 void drawMedia(int i, bool pressed) {
   const Rect& r = mediaRects[i];
+  if (r.w == 0) return;                            // dold mediaknapp
   lcd.fillRoundRect(r.x, r.y, r.w, r.h, 10, pressed ? col(70, 70, 80) : col(45, 45, 52));
   drawMediaIcon(i, r.x + r.w / 2, r.y + r.h / 2, TFT_WHITE);
 }
@@ -610,6 +620,12 @@ void processCommands() {
         delay(120);
         drawQuick(n, false);
       }
+    } else if (cmd.startsWith("MEDIA ")) {
+      mediaMask = (uint8_t)(cmd.substring(6).toInt() & 0x1F);
+      prefs.putUChar("media", mediaMask);
+      wake();
+      buildLayout();
+      drawAll();
     } else if (cmd == "RESET") {
       { std::lock_guard<std::mutex> lock(cfgMutex); memcpy(quickButtons, defaultButtons, sizeof(quickButtons)); }
       saveConfig();
