@@ -38,6 +38,9 @@ class PlayClicker : AccessibilityService() {
 
         fun disarm() { pendingPkg = null }
 
+        /** Paketet för fönstret som syns just nu (null om tjänsten är av). */
+        fun activePkg(): String? = try { instance?.rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+
         fun poke() {
             if (instance == null) DebugLog.log("Klickaren: tillgänglighetstjänsten är inte igång (instance=null)")
             instance?.tryClick()

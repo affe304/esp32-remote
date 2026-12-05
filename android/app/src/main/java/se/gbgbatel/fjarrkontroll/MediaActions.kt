@@ -123,9 +123,22 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     private fun openLink(a: ButtonAction) {
         val uri = runCatching { Uri.parse(a.param.trim()) }.getOrNull()
         if (uri == null || a.param.isBlank()) { speak("Länken saknas"); return }
-        val intent = Intent(Intent.ACTION_VIEW, uri)
-        val pkg = ctx.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
         val playUri = spotifyUri(a.param.trim())?.let { Uri.parse(it) } ?: uri
+        val pm = ctx.packageManager
+        var pkg = pm.resolveActivity(Intent(Intent.ACTION_VIEW, uri), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        if (pkg == null || pkg == "android") {   // "android" = väljaren, ingen standardapp för länken
+            val host = uri.host.orEmpty()
+            pkg = when {
+                uri.scheme == "spotify" || host.endsWith("spotify.com") || host == "spotify.link" -> SPOTIFY
+                host.contains("storytel") -> "grit.storytel.app"
+                else -> pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, uri), 0)
+                    .map { it.activityInfo.packageName }
+                    .firstOrNull { it != "android" && !it.contains("browser") && !it.contains("chrome") }
+            }
+        }
+        // Spotify öppnas direkt med spotify:-adressen, aldrig via webbläsare/väljare
+        val intent = if (pkg == SPOTIFY && playUri.scheme == "spotify") Intent(Intent.ACTION_VIEW, playUri) else Intent(Intent.ACTION_VIEW, uri)
+        if (pkg != null && pkg != "android") intent.setPackage(pkg)
         RemoteLink.scope.launch { openAndPlay(pkg, intent, a.name.ifBlank { pkg?.let { appName(it) } ?: "Länk" }, playUri) }
     }
 
@@ -234,6 +247,10 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             try {
                 ctx.startActivity(i)
             } catch (e: Exception) { DebugLog.log("ChatGPT $action gick inte: ${e.message}"); continue }
+            // Syns ChatGPT verkligen? (assistent-genvägen gör inget om den inte startas av systemet)
+            var shown = !PlayClicker.isEnabled(ctx)
+            for (n in 0 until 8) { if (shown) break; delay(350); shown = PlayClicker.activePkg() == gpt }
+            if (!shown) { DebugLog.log("ChatGPT-assistenten syntes inte (fönster ${PlayClicker.activePkg()}) – öppnar appen"); break }
             // Öppnade ChatGPT bara vanliga chatten? Tryck då på röstknappen (kräver tillgänglighetstjänsten).
             if (PlayClicker.isEnabled(ctx)) {
                 PlayClicker.arm(gpt, 6_000, voiceButton = true)
