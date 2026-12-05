@@ -218,13 +218,23 @@ Rect mediaRects[5];
 enum MediaKey { M_PREV, M_PLAY, M_NEXT, M_VOLDN, M_VOLUP };
 static const uint16_t mediaUsage[5] = {0x00B6, 0x00CD, 0x00B5, 0x00EA, 0x00E9};
 
+#define MOD_HIDDEN 0x80   // "visa ej" från appen: knappen döljs, de andra delar på platsen
+
+bool quickHidden(int i) { return quickButtons[i].modifier & MOD_HIDDEN; }
+
 void buildLayout() {
-  const int16_t margin = 10, gap = 8, h = 64;
+  const int16_t margin = 10, gap = 8;
+  const int16_t area = 5 * 64 + 4 * gap;           // höjden som snabbknapparna delar på
   int16_t y = TOP_H + 10;
+  int n = 0;
+  for (int i = 0; i < 5; i++) if (!quickHidden(i)) n++;
+  const int16_t h = n ? (int16_t)((area - (n - 1) * gap) / n) : 0;
   for (int i = 0; i < 5; i++) {
+    if (quickHidden(i)) { quickRects[i] = {0, 0, 0, 0}; continue; }
     quickRects[i] = {margin, y, (int16_t)(SCR_W - 2 * margin), h};
     y += h + gap;
   }
+  y = TOP_H + 10 + area + gap;
   const int16_t mGap = 6;
   const int16_t mW = (SCR_W - 2 * margin - 4 * mGap) / 5;
   const int16_t mY = y + 2;
@@ -235,6 +245,7 @@ void buildLayout() {
 }
 
 bool hit(const Rect& r, int16_t x, int16_t y) {
+  if (r.w == 0) return false;
   return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
@@ -311,6 +322,7 @@ void bleSetup() {
 
 void sendKey(uint8_t modifier, uint8_t keycode) {
   if (!bleConnected) return;
+  modifier &= 0x7F;                    // 0x80 = "visa ej"-flaggan, inte en tangent
   uint8_t rep[8] = {modifier, 0, 0, 0, 0, 0, 0, 0};
   if (modifier) {                      // tryck ner modifieraren först
     kbInput->setValue(rep, sizeof(rep));
@@ -471,10 +483,11 @@ void drawStatus() {
 
 void drawQuick(int i, bool pressed) {
   const Rect& r = quickRects[i];
+  if (r.w == 0) return;                            // dold knapp
   const QuickButton& b = quickButtons[i];
   uint16_t fill = pressed ? dim(b.r, b.g, b.b) : col(b.r, b.g, b.b);
   lcd.fillRoundRect(r.x, r.y, r.w, r.h, 12, fill);
-  lcd.setFont(&fonts::FreeSansBold18pt7b);
+  lcd.setFont(r.h >= 100 ? &fonts::FreeSansBold24pt7b : &fonts::FreeSansBold18pt7b);
   lcd.setTextDatum(middle_center);
   lcd.setTextColor(TFT_WHITE);
   lcd.drawString(b.label, r.x + r.w / 2, r.y + r.h / 2 + 2);
@@ -585,7 +598,8 @@ void processCommands() {
         { std::lock_guard<std::mutex> lock(cfgMutex); quickButtons[n] = b; }
         saveConfig();
         wake();
-        drawQuick(n, false);
+        buildLayout();                             // dolda knappar ändrar storleken på de andra
+        drawAll();
       }
     } else if (cmd.startsWith("TEST ")) {
       int n = cmd.substring(5).toInt() - 1;
@@ -600,7 +614,8 @@ void processCommands() {
       { std::lock_guard<std::mutex> lock(cfgMutex); memcpy(quickButtons, defaultButtons, sizeof(quickButtons)); }
       saveConfig();
       wake();
-      for (int i = 0; i < 5; i++) drawQuick(i, false);
+      buildLayout();
+      drawAll();
     }
   }
 }

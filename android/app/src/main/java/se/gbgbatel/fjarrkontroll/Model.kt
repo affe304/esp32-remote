@@ -9,6 +9,9 @@ const val MOD_CTRL = 0x01
 const val MOD_SHIFT = 0x02
 const val MOD_ALT = 0x04
 const val MOD_CMD = 0x08
+const val MOD_HIDDEN = 0x80   // "visa ej": knappen döljs på skärmen, de andra blir större
+
+val QuickButton.hidden: Boolean get() = (mod and MOD_HIDDEN) != 0
 
 val PRESETS: List<Preset> = listOf(
     Preset("Musik (Cmd+P)", MOD_CMD, 0x13),

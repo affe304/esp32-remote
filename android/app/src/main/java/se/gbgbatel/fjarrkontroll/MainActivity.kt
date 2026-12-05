@@ -409,9 +409,12 @@ fun DevicePreview(buttons: List<QuickButton>) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(DeviceBg).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        buttons.forEach { b ->
+        val shown = buttons.filter { !it.hidden }
+        val h = if (shown.isEmpty()) 0f else (5 * 44f + 4 * 7f - 7f * (shown.size - 1)) / shown.size
+        if (shown.isEmpty()) Text("Alla knappar är dolda", color = Color.White)
+        shown.forEach { b ->
             Box(
-                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp)).background(rgb(b.color)),
+                Modifier.fillMaxWidth().height(h.dp).clip(RoundedCornerShape(10.dp)).background(rgb(b.color)),
                 contentAlignment = Alignment.Center
             ) { Text(b.label, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
         }
@@ -444,6 +447,10 @@ fun ButtonCard(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            SwitchRow("Visa på skärmen", !b.hidden) { show ->
+                onChange(b.copy(mod = if (show) b.mod and MOD_HIDDEN.inv() else b.mod or MOD_HIDDEN))
             }
 
             OutlinedButton(onClick = onPickAction, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {

@@ -287,6 +287,11 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             return
         }
 
+        // Spotify-länk: be Spotify spela spellistan direkt (flera sätt, kontrollerar att musiken verkligen startar).
+        if (intent != null && pkg == SPOTIFY && playUri?.scheme == "spotify") {
+            if (spotifyAutoplay(playUri, name)) return
+        }
+
         // Länk + tillgänglighetstjänsten på: tryck på appens egen Spela-knapp.
         val useClicker = intent != null && pkg != null && PlayClicker.isEnabled(ctx)
         if (useClicker) PlayClicker.arm(pkg!!)
@@ -335,6 +340,56 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (!started) mediaButtonTo(pkg, KeyEvent.KEYCODE_MEDIA_PLAY)
 
         announceTitle(pkg)
+    }
+
+    private val SPOTIFY = "com.spotify.music"
+
+    /** true när Spotify spelar något annat än innan (alltså den nya spellistan). */
+    private suspend fun waitStarted(oldTitle: String?, ms: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            delay(400)
+            val c = controllerFor(SPOTIFY)
+            if (isPlaying(c)) {
+                val t = title(c)
+                if (oldTitle == null || (t != null && t != oldTitle)) return true
+            }
+        }
+        return false
+    }
+
+    private suspend fun spotifyAutoplay(uri: Uri, name: String): Boolean {
+        controllerFor(SPOTIFY)?.transportControls?.pause()
+        delay(300)
+        val oldTitle = title(controllerFor(SPOTIFY))
+        val withPlay = Uri.parse(uri.toString().removeSuffix(":play") + ":play")
+        val tries = listOf<Pair<String, suspend () -> Unit>>(
+            "spela-från-sök" to {
+                ctx.startActivity(Intent("android.media.action.MEDIA_PLAY_FROM_SEARCH").setData(uri)
+                    .setPackage(SPOTIFY).putExtra(android.app.SearchManager.QUERY, "")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+            ":play-länk" to {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, withPlay).setPackage(SPOTIFY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+            "mediesession" to {
+                if (controllerFor(SPOTIFY) == null) {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(SPOTIFY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    delay(2500)
+                }
+                controllerFor(SPOTIFY)?.transportControls?.playFromUri(uri, android.os.Bundle())
+            },
+        )
+        for ((how, run) in tries) {
+            try { run() } catch (_: Exception) { continue }
+            if (waitStarted(oldTitle, 6000)) {
+                RemoteLink.report("Spotify spelar \"$name\" (sätt: $how)")
+                announceTitle(SPOTIFY)
+                return true
+            }
+        }
+        RemoteLink.report("Spotify startade inte spellistan av sig själv – provar Spela-knappen", true)
+        return false
     }
 
     private suspend fun announceTitle(pkg: String) {
