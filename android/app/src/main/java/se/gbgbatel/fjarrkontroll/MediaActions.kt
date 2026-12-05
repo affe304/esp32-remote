@@ -351,7 +351,10 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
 
         // Spotify-länk: be Spotify spela spellistan direkt (flera sätt, kontrollerar att musiken verkligen startar).
-        if (intent != null && pkg == SPOTIFY && playUri?.scheme == "spotify") {
+        val spPrefs = ctx.getSharedPreferences("spotify", Context.MODE_PRIVATE)
+        if (intent != null && pkg == SPOTIFY && playUri?.scheme == "spotify" &&
+            !(spPrefs.getString("method", null) == "klickare" && PlayClicker.isEnabled(ctx))
+        ) {
             if (spotifyAutoplay(playUri, name)) return
         }
 
@@ -373,10 +376,12 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             }
             PlayClicker.disarm()
             if (PlayClicker.clicked) {
+                if (pkg == SPOTIFY) spPrefs.edit().putString("method", "klickare").apply()
                 RemoteLink.report("Startade \"$name\" med appens Spela-knapp")
                 announceTitle(pkg)
                 return
             }
+            if (pkg == SPOTIFY && spPrefs.getString("method", null) == "klickare") spPrefs.edit().remove("method").apply()
             RemoteLink.report("Hittade ingen Spela-knapp i appen – provar på annat sätt", true)
         } else if (intent != null) {
             // En länk laddar ofta en ny bok/spellista – ge appen tid innan play.
