@@ -89,7 +89,7 @@ object RemoteLink {
         }
     }
 
-    fun report(msg: String, err: Boolean = false) { status = msg; statusIsError = err }
+    fun report(msg: String, err: Boolean = false) { status = msg; statusIsError = err; DebugLog.log((if (err) "FEL: " else "") + msg) }
 
     /** Försöker ansluta till fjärrkontrollen en gång. */
     suspend fun connectOnce(): Boolean {

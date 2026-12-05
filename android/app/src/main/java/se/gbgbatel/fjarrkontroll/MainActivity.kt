@@ -275,6 +275,25 @@ fun App() {
 
         item { FirmwareCard(scope) }
 
+        // ---- Felsökning ----
+        item {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Felsökning", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Tryck på knappen på fjärren som inte fungerar, och dela sedan loggen.", fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = {
+                            val v = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "?" }
+                            val t = "Fjärrkontroll $v – logg\n" + DebugLog.text()
+                            ctx.startActivity(Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Dela logg"))
+                        }, modifier = Modifier.weight(1f)) { Text("Dela logg") }
+                        OutlinedButton(onClick = { DebugLog.clear(); link.report("Loggen rensad") }, modifier = Modifier.weight(1f)) { Text("Rensa") }
+                    }
+                }
+            }
+        }
+
         item { DevicePreview(buttons) }
 
         items(5) { i ->

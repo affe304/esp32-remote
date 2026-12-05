@@ -30,13 +30,19 @@ class PlayClicker : AccessibilityService() {
         fun arm(pkg: String, ms: Long = 10_000, liveButton: Boolean = false, voiceButton: Boolean = false) {
             mode = if (voiceButton) 2 else if (liveButton) 1 else 0
             clicked = false
+            dumped = false
+            DebugLog.log("Klickaren väntar på $pkg (läge ${if (voiceButton) "röst" else if (liveButton) "live" else "spela"}), igång=${instance != null}")
             pendingPkg = pkg
             deadline = System.currentTimeMillis() + ms
         }
 
         fun disarm() { pendingPkg = null }
 
-        fun poke() { instance?.tryClick() }
+        fun poke() {
+            if (instance == null) DebugLog.log("Klickaren: tillgänglighetstjänsten är inte igång (instance=null)")
+            instance?.tryClick()
+        }
+        private var dumped = false
     }
 
     private val exact = setOf(
@@ -44,7 +50,7 @@ class PlayClicker : AccessibilityService() {
         "resume", "listen", "listen now", "blanda och spela", "shuffle play", "spela upp allt", "play all"
     )
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() { instance = this; DebugLog.log("Tillgänglighetstjänsten ansluten") }
     override fun onDestroy() { instance = null; super.onDestroy() }
     override fun onInterrupt() {}
 
@@ -66,8 +72,11 @@ class PlayClicker : AccessibilityService() {
 
     fun tryClick() {
         val p = pendingPkg ?: return
-        val root = rootInActiveWindow ?: return
-        if (root.packageName?.toString() != p) return
+        val root = rootInActiveWindow ?: run { DebugLog.log("Klickaren: inget aktivt fönster"); return }
+        if (root.packageName?.toString() != p) {
+            if (!dumped) DebugLog.log("Klickaren: aktivt fönster är ${root.packageName}, väntar på $p")
+            return
+        }
         val screen = Rect().also { root.getBoundsInScreen(it) }
         val limit = if (mode != 0) screen.bottom + 1.0 else screen.top + screen.height() * 0.72   // inte minispelaren längst ner
 
@@ -86,8 +95,25 @@ class PlayClicker : AccessibilityService() {
             }
             for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
         }
+        if (best == null && !dumped) {
+            dumped = true
+            val seenLabels = LinkedHashSet<String>()
+            val q2 = ArrayDeque<AccessibilityNodeInfo>(); q2.add(root)
+            var k = 0
+            while (q2.isNotEmpty() && k < 3000) {
+                val n = q2.removeFirst(); k++
+                val l = label(n)
+                if (l.isNotEmpty() && n.isVisibleToUser && (n.isClickable || n.parent?.isClickable == true)) {
+                    val r = Rect().also { n.getBoundsInScreen(it) }
+                    seenLabels.add("\"$l\"@${r.centerY()}")
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q2.add(it) }
+            }
+            DebugLog.log("Klickaren hittade ingen knapp i $p. Klickbara texter: " + seenLabels.take(45).joinToString(", "))
+        }
         var target = best ?: return
         while (!target.isClickable) target = target.parent ?: return
+        DebugLog.log("Klickaren trycker på \"${label(best!!)}\" i $p")
         if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
             clicked = true
             pendingPkg = null

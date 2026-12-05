@@ -219,10 +219,13 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     /** ChatGPT:s röstläge: som assistent (öppnar direkt i röstläge), annars appen + röstknappen. */
     private suspend fun chatGptVoice(unlocked: Boolean): Boolean {
         val gpt = "com.openai.chatgpt"
-        val launch = ctx.packageManager.getLaunchIntentForPackage(gpt) ?: return false
+        val launch = ctx.packageManager.getLaunchIntentForPackage(gpt) ?: run { DebugLog.log("ChatGPT är inte installerad"); return false }
+        DebugLog.log("ChatGPT installerad, upplåst=$unlocked, klickare=${PlayClicker.isEnabled(ctx)}")
         for (action in listOf(Intent.ACTION_ASSIST, "android.intent.action.VOICE_ASSIST", Intent.ACTION_VOICE_COMMAND)) {
             val i = Intent(action).setPackage(gpt).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (ctx.packageManager.resolveActivity(i, 0) == null) continue
+            val ri = ctx.packageManager.resolveActivity(i, 0)
+            DebugLog.log("ChatGPT $action -> ${ri?.activityInfo?.name ?: "finns inte"}")
+            if (ri == null) continue
             try {
                 ctx.startActivity(i)
                 RemoteLink.report("ChatGPT röstläge startat – prata på")
@@ -296,8 +299,10 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (pkg != null) prefs.currentPkg = pkg
         speak(name)
 
+        DebugLog.log("Öppna: namn=$name paket=$pkg länk=${intent?.data} spelaUri=$playUri")
         // Låst telefon: tänd och lås upp om det går utan PIN, annars spela i bakgrunden utan att öppna appen.
         val canOpen = UnlockActivity.unlock(ctx)
+        DebugLog.log("Upplåst=$canOpen")
         if (!canOpen) {
             if (pkg == null) { speak("Lås upp telefonen för att öppna länken"); return }
             RemoteLink.report("Telefonen är låst – startar $name i bakgrunden")
@@ -390,6 +395,8 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         controllerFor(SPOTIFY)?.transportControls?.pause()
         delay(300)
         val oldTitle = title(controllerFor(SPOTIFY))
+        val c0 = controllerFor(SPOTIFY)
+        DebugLog.log("Spotify: länk=$uri session=${c0 != null} åtgärder=0x${java.lang.Long.toHexString(c0?.playbackState?.actions ?: 0)} titel=$oldTitle")
         val withPlay = Uri.parse(uri.toString().removeSuffix(":play") + ":play")
         val tries = listOf<Pair<String, suspend () -> Unit>>(
             "spela-från-sök" to {
@@ -409,8 +416,11 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             },
         )
         for ((how, run) in tries) {
-            try { run() } catch (_: Exception) { continue }
-            if (waitStarted(oldTitle, 6000)) {
+            try { run(); DebugLog.log("Spotify: provade $how") } catch (e: Exception) { DebugLog.log("Spotify: $how gick inte: ${e.javaClass.simpleName} ${e.message}"); continue }
+            val ok = waitStarted(oldTitle, 6000)
+            val c = controllerFor(SPOTIFY)
+            DebugLog.log("Spotify efter $how: spelar=${isPlaying(c)} titel=${title(c)} state=${c?.playbackState?.state}")
+            if (ok) {
                 RemoteLink.report("Spotify spelar \"$name\" (sätt: $how)")
                 announceTitle(SPOTIFY)
                 return true
