@@ -273,6 +273,8 @@ fun App() {
             }
         }
 
+        item { AppUpdateCard() }
+
         item { FirmwareCard(scope) }
 
         // ---- Felsökning ----
@@ -630,6 +632,40 @@ fun FirmwareCard(scope: kotlinx.coroutines.CoroutineScope) {
                     else "Uppdatera fjärrkontrollen"
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+fun AppUpdateCard() {
+    val ctx = LocalContext.current
+    val link = RemoteLink
+    val mine = remember {
+        try {
+            val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
+        } catch (_: Exception) { 0 }
+    }
+    LaunchedEffect(Unit) { if (link.latestFw <= 0) link.checkLatest() }
+    val newer = link.latestFw > mine
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Appen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Den här appen: version $mine", fontSize = 14.sp)
+            if (link.latestFw > 0) Text(
+                if (newer) "Ny version ${link.latestFw} finns på GitHub" else "Du har den senaste versionen",
+                fontSize = 14.sp, fontWeight = if (newer) FontWeight.Bold else FontWeight.Normal
+            )
+            val open = {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://github.com/affe304/esp32-remote/releases/latest/download/fjarrkontroll.apk"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            if (newer) Button(onClick = open, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Ladda ner nya appen") }
+            else OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text("Ladda ner appen från GitHub") }
+            Text("Öppna filen när den laddats ner och välj Uppdatera.", fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
         }
     }
 }
