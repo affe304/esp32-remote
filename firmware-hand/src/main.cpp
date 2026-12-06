@@ -25,6 +25,7 @@
 #include <NimBLEHIDDevice.h>
 #include <Preferences.h>
 #include <driver/rtc_io.h>
+#include <driver/gpio.h>
 #include <esp_sleep.h>
 #include <mutex>
 #include <vector>
@@ -385,6 +386,10 @@ void goToSleep() {
     rtc_gpio_pullup_en(g);
     rtc_gpio_pulldown_dis(g);
   }
+  // Håll vibratorns transistor (Q1) avstängd under sömnen – annars svävar benet och motorn kan gå
+  digitalWrite(PIN_VIB, LOW);
+  gpio_hold_en((gpio_num_t)PIN_VIB);
+  gpio_deep_sleep_hold_en();
   esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
   esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
   esp_deep_sleep_start();
@@ -401,6 +406,8 @@ bool greeted = false;
 
 void setup() {
   Serial.begin(115200);
+  gpio_hold_dis((gpio_num_t)PIN_VIB);          // släpp sömnlåset så vibratorn kan användas igen
+  gpio_deep_sleep_hold_dis();
   pinMode(PIN_VIB, OUTPUT); digitalWrite(PIN_VIB, LOW);
   pinMode(PIN_BUZZ, OUTPUT);
   analogReadResolution(12);

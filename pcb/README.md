@@ -30,3 +30,10 @@ Kontrollera XIAO:ns benavstånd (2,54 mm, raderna 15,24 mm isär) innan du best�
 XIAO ESP32-S3 löds direkt mot kortet utan plastlist (lösa stift eller stiftlist med plastdelen avdragen).
 Kortet har ett urtag (4 × 5 mm) under XIAO:ns BAT+/BAT−-plattor: löd batterikablarna på XIAO:n först och för dem ner genom urtaget.
 `pcb_mindre.py` → `out_mindre/` är den mindre varianten (60 × 165 mm, LiPo 602050 under huvudet).
+
+## Mindre – slutgranskning (dec 2026)
+- Styrhål Ø1,8 för B3F-knapparnas tappar (Omron datablad).
+- Q1 = **2N7000TA (C107290)**, TO-92 med ben förformade till 2,54 mm (kortets avstånd). Ben 1 = S, CPL-rotation 270.
+- **R9 120k** drar Q1:s gate till jord (motorn av vid sömn/start). Firmware håller dessutom D6 låg i sömnen.
+- D1: ring (katod) mot 3V3, märkt K.
+- XIAO VBAT/GND-plattor (Seeed fotavtryck platta 23/24) ligger över urtaget: VBAT närmast mitten, GND närmast USB.

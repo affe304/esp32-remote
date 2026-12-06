@@ -132,6 +132,9 @@ silk_text.append(("S", QX - 2.0, 19.46, 0.7, "c"))
 silk_text.append(("D", QX - 2.0, 24.54, 0.7, "c"))
 R3X = 13.0
 axial("R3", R3X, 22.0, R3X, 32.16, "GATE", "VIBG", "")
+# R9: drar Q1:s gate till jord (motorn av när ESP32 sover/startar)
+axial("R9", R3X, 9.5, R3X, 19.66, "GND", "GATE", "")
+silk_text.append(("R9", R3X - 1.7, 14.6, 0.9, "c"))
 silk_text.append(("R3", R3X - 1.6, 27.1, 0.9, "c"))
 axial("D1", QX, 35.22, QX, 27.6, "3V3", "VIBN", "")          # ben 1 = katod (ring) mot 3V3
 silk_lines.append(([(QX - 0.9, 34.0), (QX + 0.9, 34.0)], 0.35))    # katodring
@@ -176,6 +179,7 @@ track([(RL["VIBG"], 32.16), (RL["VIBG"], py)], "VIBG", "F")
 via(RL["VIBG"], py, "VIBG")
 track([(RL["VIBG"], py), (px, py)], "VIBG", "B")
 track([(R3X, 22.0), Q["G"]], "GATE", "F")
+track([(R3X, 19.66), (R3X, 22.0)], "GATE", "F")
 track([Q["D"], (QX, 27.6)], "VIBN", "F")
 track([(QX, 35.22), (QX, 39.0)], "3V3", "F")
 track([(QX, 27.6), (18.0, 28.6), (18.0, 41.4), (QX, 42.4)], "VIBN", "B")
@@ -547,11 +551,11 @@ def assembly_files():
         parts.append((ref, value, fp, (a["x"] + b["x"]) / 2, (a["y"] + b["y"]) / 2, rot))
 
     for ref, val in (("R1", "120k"), ("R2", "120k"), ("R3", "100"), ("R4", "100"),
-                     ("R5", "10k"), ("R6", "1k"), ("R7", "10k"), ("R8", "1k")):
+                     ("R5", "10k"), ("R6", "1k"), ("R7", "10k"), ("R8", "1k"), ("R9", "120k")):
         axial_part(ref, val, "R_Axial_DIN0207_L6.3mm_P10.16mm")
     axial_part("D1", "1N4148", "D_DO-35_P7.62mm")
     g = by["Q1.G"]
-    parts.append(("Q1", "2N7000", "TO-92_Inline", g["x"], g["y"], rot_of(by["Q1.S"], by["Q1.D"])))   # ben 1 = S
+    parts.append(("Q1", "2N7000", "TO-92_Inline_Wide_2.54", g["x"], g["y"], rot_of(by["Q1.S"], by["Q1.D"])))   # ben 1 = S
     with open(f"{OUT}/fjarrkontroll_BOM.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Comment", "Designator", "Footprint", "JLCPCB Part #"])
@@ -565,7 +569,7 @@ def assembly_files():
                "10k": ("CR1/4W-10K±5%-ST52", "C2894649"),
                "1k": ("CR1/4W-1K±5%-ST52", "C2894660"),
                "1N4148": ("1N4148", "C402212"),
-               "2N7000": ("2N7000", "C9114")}
+               "2N7000": ("2N7000TA", "C107290")}   # onsemi, TO-92 med ben förformade till 2,54 mm
         for (val, fp), refs in groups.items():
             mpn, code = jlc.get(val, (val, ""))
             w.writerow([mpn, ",".join(refs), fp, code])
