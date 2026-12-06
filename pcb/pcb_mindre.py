@@ -45,6 +45,8 @@ def switch(ref, cx, cy, sig_net, sig_corner, label):
     for c, (dx, dy) in corners.items():
         net = sig_net if c == sig_corner else ("GND" if c == gnd_corner else f"NC_{ref}_{c}")
         pad(f"{ref}.{c}", cx + dx, cy + dy, net, d=2.2, hole=1.2)
+    for dy in (-4.5, 4.5):                     # styrtappar enligt Omrons datablad (Ø1,8, 9 mm isär)
+        holes_npth.append((cx, cy + dy, 1.8))
     # silkscreen: knappens kontur och text
     silk_lines.append(([(cx - 6, cy - 6), (cx + 6, cy - 6), (cx + 6, cy + 6), (cx - 6, cy + 6), (cx - 6, cy - 6)], 0.15))
     silk_text.append((label, cx, cy, 2.2, "c"))
@@ -122,12 +124,18 @@ Q = {"S": (QX, 19.46), "G": (QX, 22.0), "D": (QX, 24.54)}
 pad("Q1.S", *Q["S"], "GND", d=1.5, hole=0.8)
 pad("Q1.G", *Q["G"], "GATE", d=1.5, hole=0.8)
 pad("Q1.D", *Q["D"], "VIBN", d=1.5, hole=0.8)
-silk_text.append(("Q1", QX + 1.9, 22.0, 1.0, "c"))
+import math as _m
+_arc = [(QX - 1.0 + 2.7 * _m.cos(_m.radians(a)), 22.0 + 2.7 * _m.sin(_m.radians(a))) for a in range(-90, 91, 15)]
+silk_lines.append(([(QX - 1.0, 19.3)] + _arc + [(QX - 1.0, 19.3)], 0.15))   # rund sida mot kanten, platt sida inåt
+silk_text.append(("Q1", QX - 2.6, 25.6, 0.9, "c"))
+silk_text.append(("S", QX - 2.0, 19.46, 0.7, "c"))
+silk_text.append(("D", QX - 2.0, 24.54, 0.7, "c"))
 R3X = 13.0
 axial("R3", R3X, 22.0, R3X, 32.16, "GATE", "VIBG", "")
 silk_text.append(("R3", R3X - 1.6, 27.1, 0.9, "c"))
-axial("D1", QX, 27.6, QX, 35.22, "VIBN", "3V3", "")
-silk_lines.append(([(QX - 0.9, 28.8), (QX + 0.9, 28.8)], 0.3))
+axial("D1", QX, 35.22, QX, 27.6, "3V3", "VIBN", "")          # ben 1 = katod (ring) mot 3V3
+silk_lines.append(([(QX - 0.9, 34.0), (QX + 0.9, 34.0)], 0.35))    # katodring
+silk_text.append(("K", QX + 1.8, 34.0, 0.9, "c"))
 silk_text.append(("D1", QX + 1.8, 31.4, 0.9, "c"))
 pad("VIB+", QX, 39.0, "3V3", d=2.0, hole=1.0)
 pad("VIB-", QX, 42.4, "VIBN", d=2.0, hole=1.0)
@@ -443,9 +451,13 @@ def export():
             lines.append(f"X{x:.3f}Y{-y:.3f}")
     lines.append("M30")
     open(f"{OUT}/fjarrkontroll-PTH.drl", "w").write("\n".join(lines) + "\n")
-    lines = ["M48", "; Fjarrkontroll NPTH", "FMAT,2", "METRIC,TZ", "T1C2.700", "%", "G90", "G05", "T1"]
-    for x, y, d in holes_npth:
-        lines.append(f"X{x:.3f}Y{-y:.3f}")
+    ntools = sorted({d for _, _, d in holes_npth})       # ett verktyg per håldiameter (2,7 skruv, 1,8 styrtapp)
+    lines = ["M48", "; Fjarrkontroll NPTH", "FMAT,2", "METRIC,TZ"] + [f"T{i}C{d:.3f}" for i, d in enumerate(ntools, 1)] + ["%", "G90", "G05"]
+    for i, dd in enumerate(ntools, 1):
+        lines.append(f"T{i}")
+        for x, y, d in holes_npth:
+            if d == dd:
+                lines.append(f"X{x:.3f}Y{-y:.3f}")
     lines.append("M30")
     open(f"{OUT}/fjarrkontroll-NPTH.drl", "w").write("\n".join(lines) + "\n")
     # Zip för JLCPCB
@@ -525,9 +537,13 @@ def assembly_files():
         parts.append((ref, "Tactile switch 12x12x7.3mm", "SW_PUSH_12mm_THT", cx, cy, 0))
     by = {p["name"]: p for p in pads}
 
+    def rot_of(a, b):   # vinkel för ben 1 -> sista benet, i CPL-koordinater (Y uppåt)
+        import math
+        return round(math.degrees(math.atan2(-(b["y"] - a["y"]), b["x"] - a["x"]))) % 360
+
     def axial_part(ref, value, fp):
         a, b = by[f"{ref}.1"], by[f"{ref}.2"]
-        rot = 0 if abs(a["x"] - b["x"]) > abs(a["y"] - b["y"]) else 90
+        rot = rot_of(a, b)
         parts.append((ref, value, fp, (a["x"] + b["x"]) / 2, (a["y"] + b["y"]) / 2, rot))
 
     for ref, val in (("R1", "120k"), ("R2", "120k"), ("R3", "100"), ("R4", "100"),
@@ -535,7 +551,7 @@ def assembly_files():
         axial_part(ref, val, "R_Axial_DIN0207_L6.3mm_P10.16mm")
     axial_part("D1", "1N4148", "D_DO-35_P7.62mm")
     g = by["Q1.G"]
-    parts.append(("Q1", "2N7000", "TO-92_Inline", g["x"], g["y"], 90))
+    parts.append(("Q1", "2N7000", "TO-92_Inline", g["x"], g["y"], rot_of(by["Q1.S"], by["Q1.D"])))   # ben 1 = S
     with open(f"{OUT}/fjarrkontroll_BOM.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Comment", "Designator", "Footprint", "JLCPCB Part #"])

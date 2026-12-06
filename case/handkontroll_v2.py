@@ -18,8 +18,8 @@ else:
 
 OUT = "out_mindre" if MINDRE else "out_v2"
 WALL = 2.2
-BASE_R = 3.5         # rundning runt botten
-LID_R = 2.8          # rundning på lockets överkant
+BASE_CH = 2.5        # 45° fas runt botten (skrivs ut utan överhäng)
+LID_CH = 1.8         # 45° fas på lockets överkant
 REVEAL = 0.6         # V-spår i skarven lock/låda
 DISH = 0.6           # skålade knapptoppar (djup)
 GAP = 0.5            # spel mellan kort och vägg
@@ -177,7 +177,7 @@ def tower_r(y):
 
 
 def make_base():
-    base = shaped_slab(OUTER, 0.0, LID_Z, r_bot=BASE_R, ch_top=REVEAL)      # tvålform undertill, halva skuggspåret upptill
+    base = shaped_slab(OUTER, 0.0, LID_Z, ch_bot=BASE_CH, ch_top=REVEAL)   # 45° fas mot bädden (inget överhäng), halva skuggspåret upptill
     base = base.cut(extrude_poly(INNER, LID_Z, FLOOR))
     # Kortstöd
     for (x, y) in HEAD_BOLTS:
@@ -233,7 +233,7 @@ def usb_top_z():
 
 
 def make_lid():
-    lid = shaped_slab(OUTER, LID_Z, TOP_Z, r_top=LID_R, ch_bot=REVEAL)     # rundad lockkant + andra halvan av skuggspåret
+    lid = shaped_slab(OUTER, LID_Z, TOP_Z, ch_top=LID_CH, ch_bot=REVEAL)   # 45° fas på lockkanten (ligger mot bädden vid utskrift)
     lip = extrude_poly(INNER.buffer(-LIP_GAP).difference(INNER.buffer(-LIP_IN)), LIP_H, LID_Z - LIP_H)
     for k, out in enumerate(BEAD):                     # vulst byggd i 0,2 mm-skikt: sned undersida, brantare ovansida
         z = BEAD_Z0 + 0.2 * k
