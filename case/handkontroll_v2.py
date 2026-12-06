@@ -113,6 +113,7 @@ if MINDRE:
     HEAD_BOLTS = [P(-13.5, -13.5), P(13.5, -13.5), P(-14.5, 14.5)]
     BOARD_SCREWS = [P(0, 63.25), P(0, 98.25)]
     BATT = (51.0, 21.0)            # LiPo 602050 tvärs under huvudet
+    BATT2 = (31.0, 38.0, -38.5)    # alternativ: 500 mAh-cell (503035 m.fl.) på längden i skaftet, centrum kortets y=38,5
     BZ_VB = (P(-9.5, 80), P(9.5, 80))
     LIP_IN = 1.4
 else:
@@ -194,6 +195,14 @@ def make_base():
             cx, cy = sx * (bw / 2 + 0.6), sy * (bh / 2 + 0.6)
             base = base.union(cq.Workplane("XY").workplane(offset=FLOOR).center(cx, cy - sy * 4).rect(1.2, 8).extrude(4))
             base = base.union(cq.Workplane("XY").workplane(offset=FLOOR).center(cx - sx * 4, cy).rect(8, 1.2).extrude(4))
+    # Mindre: andra batterifack i skaftet för vanliga 500 mAh-celler (503035 / 29 x 36 x 4,75), högst 31 x 38 x 5,5 mm
+    if MINDRE:
+        bw2, bh2, cy2 = BATT2
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                cx, cy = sx * (bw2 / 2 + 0.6), cy2 + sy * (bh2 / 2 + 0.6)
+                base = base.union(cq.Workplane("XY").workplane(offset=FLOOR).center(cx, cy - sy * 4).rect(1.2, 8).extrude(4))
+                base = base.union(cq.Workplane("XY").workplane(offset=FLOOR).center(cx - sx * 4, cy).rect(8, 1.2).extrude(4))
     # Summer (vänster) och vibrationsmotor (höger) i svansen
     bz, vb = BZ_VB
     base = base.union(cyl(*bz, 7.0, 2.0, FLOOR).cut(cyl(*bz, 6.2, 3, FLOOR)))
