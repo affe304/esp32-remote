@@ -147,6 +147,13 @@ NOTCH_W, NOTCH_D = 12.0, 1.2
 LY_W, LY_L, LY_H = 11.0, 10.0, 8.0      # kloss på insidan av gaveln (bredd, djup från utsidan, höjd)
 LY_TW, LY_TH, LY_Z0 = 4.5, 3.0, 3.0     # kanalen in från gaveln: bredd, höjd, underkant (bryggan är 3 mm)
 LY_IN, LY_HOLE = 8.0, 3.5               # hur långt in kanalen går, hålet upp från botten                   # mynt-skåra i överkanten vid huvudets front
+# Antenn (Molex 206994-0100, 15,4 x 6,4 x 0,15 mm, 100 mm kabel till XIAO:ns U.FL):
+# stående på högra innerväggen i skaftet, under kortet, utanför kortets jordplan och i underdelen
+# (ingen kabel mellan lock och låda). Kabeln går upp i en kanal i väggen förbi kortkanten.
+ANT_Y0, ANT_Y1 = 90.0, 106.0            # fickans ände i kortets y (matningsänden mot XIAO vid 106)
+ANT_Z0, ANT_Z1 = 2.9, 9.9               # 7,0 mm hög ficka för 6,4 mm antenn, kortets undersida 11,0
+ANT_D = 0.3                             # fickans djup i väggen (antennen 0,155 mm ligger infälld)
+ANT_CH_Y, ANT_CH_W, ANT_CH_D = 113.0, 1.6, 1.0   # kabelkanal (Ø1,13 kabel): kortets y, bredd, djup i väggen
 ARM_L, ARM_T, ARM_W, ARM_GAP = 8.5, 1.2, 6.0, 0.2   # arm: längd, tjocklek, bredd, spel mot väggen
 HOOK, HOOK_H, RAMP = 0.8, 1.5, 1.0                    # hakens utstick i väggen, höjd, sned infasning
 HOOK_Z0 = LID_Z - ARM_L                               # armens nederkant
@@ -234,7 +241,22 @@ def make_base():
         pass
     drop = cyl(0, yo + LY_IN - LY_HOLE / 2, LY_HOLE / 2, LY_Z0 + LY_TH, -1.0)
     base = base.cut(tunnel).cut(drop)
+    if MINDRE:
+        base = base.cut(antenna_cuts())
     return base, usb_z
+
+
+def antenna_cuts():
+    """Ficka för antennen + avlastning vid lödpunkten + kabelspår längs väggen och upp förbi kortet."""
+    xw = pcb.TAIL_W / 2 + GAP                               # innerväggen (raka delen av skaftet)
+    def wbox(y0, y1, z0, z1, d):                            # urtag i väggen, kortets y
+        return cq.Workplane("XY").workplane(offset=z0).center(xw + (d - 0.5) / 2, -(y0 + y1) / 2).rect(d + 0.5, abs(y1 - y0)).extrude(z1 - z0)
+    zc = (ANT_Z0 + ANT_Z1) / 2
+    c = wbox(ANT_Y0, ANT_Y1, ANT_Z0, ANT_Z1, ANT_D)                       # antennficka
+    c = c.union(wbox(ANT_Y1 - 3.5, ANT_Y1 + 0.5, zc - 2.0, zc + 2.0, ANT_CH_D))   # avlastning för lödpunkten (högst 2 mm tjock)
+    c = c.union(wbox(ANT_Y1, ANT_CH_Y + ANT_CH_W / 2, zc - ANT_CH_W / 2, zc + ANT_CH_W / 2, ANT_CH_D))   # spår längs väggen
+    c = c.union(wbox(ANT_CH_Y - ANT_CH_W / 2, ANT_CH_Y + ANT_CH_W / 2, zc - ANT_CH_W / 2, BOARD_Z + BOARD_T + 2.4, ANT_CH_D))   # upp förbi kortkanten
+    return c
 
 
 def usb_top_z():

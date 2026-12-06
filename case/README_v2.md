@@ -46,3 +46,13 @@ Utskriftsfiler: underdel.stl, lock.stl (redan vänt för utskrift), knapp_*.stl.
 ## Design (dec 2026)
 Rundad botten (R3,5), mjuk midja (R10), V-skuggspår 0,6 mm i skarven, rundad lockkant (R2,8), skålade runda knappar (0,6 mm).
 Utskrift för finish: lock med ovansidan ned på texturerad PEI-platta, underdel 0,12 mm lager, söm "baksida" (USB-änden), 3 väggar, matt filament. Två färger: mörk låda, ljusa knappar, orange PLAY.
+
+## Antenn (dec 2026)
+XIAO ESP32-S3 har ingen inbyggd antenn. Använd **Molex 206994-0100** (15,4 × 6,4 × 0,15 mm, 100 mm kabel med U.FL, Electrokit art. 41032988).
+Den sitter stående på **högra innerväggen i skaftet, under kortet**, bredvid knapp 4–5, i en 0,3 mm djup ficka. Där ligger den utanför kortets jordplan (botten­lagret) och i underdelen, så ingen kabel går mellan lock och låda.
+Montering, innan kortet läggs i:
+1. Torka fickan med sprit. Dra av skyddspappret och tryck fast antennen i fickan med kabeländen mot USB-änden. Lödpunkten hamnar i den djupare avlastningen.
+2. Lägg kabeln i spåret längs väggen bakåt och upp i den lodräta kanalen vid USB-änden.
+3. Lägg överskottet som en lös ögla under kortet mot mitten, en bit från antennen. Fäst med en bit tejp. Ingen kabel får ligga ovanpå kortet under knapphattarna.
+4. Lägg i kortet. Kabeln ska ligga kvar i kanalen när kortet passerar. Dra kabeln över kortkanten till XIAO:ns U.FL-kontakt (hörnet närmast knapp 5, D6-sidan) och tryck rakt ner tills det klickar.
+Kontrollerat: ingen krock med kort, ben, vibrator eller lock. Väggen är minst 1,2 mm kvar bakom spåret.
