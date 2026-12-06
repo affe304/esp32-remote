@@ -29,7 +29,7 @@ BOARD_T = 1.6
 SW_H = 7.3           # Omron B3F-4055
 ACT_Z = BOARD_Z + BOARD_T + SW_H
 CAP_FLANGE = 1.5
-LID_Z = ACT_Z + CAP_FLANGE + 0.15        # litet glapp uppåt (knappen rör sig 0,25 mm nedåt)
+LID_Z = ACT_Z + CAP_FLANGE + 0.4         # spel uppåt: tål knapp 7,3 ±0,2 mm + kortets tolerans utan att knappen trycks in (förväg min 0,2 mm)
 LID_T = 4.0                               # tjockt lock = 4 mm styrning för knapparna, plan ovansida (skrivs ut upp och ner utan stöd)
 TOP_Z = LID_Z + LID_T
 COLLAR_H, COLLAR_W = 0.0, 1.2           # inga kragar (de gav överhäng vid utskrift)
