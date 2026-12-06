@@ -33,7 +33,7 @@ Kortet har ett urtag (4 × 5 mm) under XIAO:ns BAT+/BAT−-plattor: löd batteri
 
 ## Mindre – slutgranskning (dec 2026)
 - Styrhål Ø1,8 för B3F-knapparnas tappar (Omron datablad).
-- Q1 = **2N7000TA (C107290)**, TO-92 med ben förformade till 2,54 mm (kortets avstånd). Ben 1 = S, CPL-rotation 270.
+- Q1 = **2N7000TA (C107290)**, TO-92 med ben förformade till 2,54 mm (kortets avstånd). **Platt sida mot kortkanten** så att kroppen hamnar inåt och går fri från lockets kant även med förformade ben (upp till 7,7 mm hög). Ben 1 = S, CPL-rotation 90.
 - **R9 120k** drar Q1:s gate till jord (motorn av vid sömn/start). Firmware håller dessutom D6 låg i sömnen.
 - D1: ring (katod) mot 3V3, märkt K.
 - XIAO VBAT/GND-plattor (Seeed fotavtryck platta 23/24) ligger över urtaget: VBAT närmast mitten, GND närmast USB.

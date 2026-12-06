@@ -120,17 +120,17 @@ silk_text.append(("R8 1k", 20.0, 12.6, 0.9, "c"))
 
 # --- Vibration: Q1/R3/D1 i högra kolumnen (x=16.5) där huvudet går över i skaftet ---
 QX = 16.5
-Q = {"S": (QX, 19.46), "G": (QX, 22.0), "D": (QX, 24.54)}
+Q = {"S": (QX, 24.54), "G": (QX, 22.0), "D": (QX, 19.46)}   # platt sida mot kanten: kroppen hamnar inåt, fri från lockets kant
 pad("Q1.S", *Q["S"], "GND", d=1.5, hole=0.8)
 pad("Q1.G", *Q["G"], "GATE", d=1.5, hole=0.8)
 pad("Q1.D", *Q["D"], "VIBN", d=1.5, hole=0.8)
 import math as _m
-_arc = [(QX - 1.0 + 2.7 * _m.cos(_m.radians(a)), 22.0 + 2.7 * _m.sin(_m.radians(a))) for a in range(-90, 91, 15)]
-silk_lines.append(([(QX - 1.0, 19.3)] + _arc + [(QX - 1.0, 19.3)], 0.15))   # rund sida mot kanten, platt sida inåt
-silk_text.append(("Q1", QX - 2.6, 25.6, 0.9, "c"))
-silk_text.append(("S", QX - 2.0, 19.46, 0.7, "c"))
-silk_text.append(("D", QX - 2.0, 24.54, 0.7, "c"))
-R3X = 13.0
+_arc = [(QX + 1.0 + 2.7 * _m.cos(_m.radians(a)), 22.0 + 2.7 * _m.sin(_m.radians(a))) for a in range(90, 271, 15)]
+silk_lines.append(([(QX + 1.0, 24.7)] + _arc + [(QX + 1.0, 24.7)], 0.15))   # platt sida mot kanten, rund sida inåt
+silk_text.append(("Q1", QX - 2.2, 26.3, 0.9, "c"))
+silk_text.append(("S", QX + 1.9, 24.54, 0.7, "c"))
+silk_text.append(("D", QX + 1.9, 19.46, 0.7, "c"))
+R3X = 12.0
 axial("R3", R3X, 22.0, R3X, 32.16, "GATE", "VIBG", "")
 # R9: drar Q1:s gate till jord (motorn av när ESP32 sover/startar)
 axial("R9", R3X, 9.5, R3X, 19.66, "GND", "GATE", "")
@@ -180,11 +180,11 @@ via(RL["VIBG"], py, "VIBG")
 track([(RL["VIBG"], py), (px, py)], "VIBG", "B")
 track([(R3X, 22.0), Q["G"]], "GATE", "F")
 track([(R3X, 19.66), (R3X, 22.0)], "GATE", "F")
-track([Q["D"], (QX, 27.6)], "VIBN", "F")
+track([Q["D"], (18.0, 20.3), (18.0, 26.8), (QX, 27.6)], "VIBN", "F")   # runt G och S på utsidan
 track([(QX, 35.22), (QX, 39.0)], "3V3", "F")
 track([(QX, 27.6), (18.0, 28.6), (18.0, 41.4), (QX, 42.4)], "VIBN", "B")
-via(14.6, 19.0, "GND")
-track([Q["S"], (14.6, 19.0)], "GND", "F")
+via(14.4, 26.0, "GND")
+track([Q["S"], (14.4, 26.0)], "GND", "F")
 
 # VOL
 sx, sy = S["VDN"]["BL"]
