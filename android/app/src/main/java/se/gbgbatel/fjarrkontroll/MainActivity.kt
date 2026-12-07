@@ -348,8 +348,8 @@ fun App() {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Långt tryck på play, nästa och föregående", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(
-                        "Håll inne knappen tills fjärren vibrerar en längre stund (0,6 s). Gäller handkontrollen utan skärm. " +
-                            "Volymknapparna upprepar när man håller inne.",
+                        "Håll inne knappen i 0,6 s. Handkontrollen vibrerar en längre stund, på skärmfjärren får knappen en vit ram. " +
+                            "Gäller även knapp 1–5 ovan. Volymknapparna har inget långt tryck.",
                         fontSize = 14.sp
                     )
                     listOf("PLAY", "NEXT", "PREV").forEach { slot ->

@@ -7,6 +7,9 @@
  *  - Medieraden längst ner skickar riktiga mediatangenter
  *    (föregående, play/paus, nästa, volym ner/upp) som fungerar utan extra app.
  *  - Skärmen släcks efter SCREEN_TIMEOUT_MS. Första tryck väcker bara skärmen.
+ *  - Långt tryck (håll i LONG_MS) på snabbknapparna, föregående, play och nästa skickar
+ *    "LONG B1", "LONG PLAY" ... till appen; knappen får en vit ram när det långa trycket nås.
+ *    Kort tryck skickas när fingret släpps. Volymknapparna skickas direkt som förut.
  *
  * Pinnar (FNK0104S fabrikskoppling):
  *   LCD  SCLK 12, MOSI 11, MISO 13, CS 10, DC 46, backlight 45
@@ -88,6 +91,8 @@ void cfgServiceSetup(NimBLEServer* server);
 
 #define DEVICE_NAME        "ESP32 Fjärrkontroll"
 #define SCREEN_TIMEOUT_MS  60000UL   // skärmen släcks efter 60 s utan tryck
+#define LONG_MS            600UL     // håll så här länge för långt tryck
+#define RELEASE_POLLS      3         // så många avläsningar utan finger innan trycket räknas som släppt
 #define BACKLIGHT_LEVEL    200       // 0–255
 
 // Om färgerna ser fel ut (svart bakgrund blir vit -> ändra INVERT,
@@ -462,10 +467,26 @@ void pressQuick(int i) {
   if (!sendEvent(evt)) sendKey(quickButtons[i].modifier, quickButtons[i].keycode);
 }
 
+const char* const MEDIA_EVT[5] = {"PREV", "PLAY", "NEXT", "VOLDN", "VOLUP"};
+
 void pressMedia(int i) {
-  static const char* evts[5] = {"PREV", "PLAY", "NEXT", "VOLDN", "VOLUP"};
-  if (evts[i] && sendEvent(evts[i])) return;
+  if (sendEvent(MEDIA_EVT[i])) return;
   sendMedia(mediaUsage[i]);
+}
+
+bool mediaHasLong(int i) { return i == M_PREV || i == M_PLAY || i == M_NEXT; }
+
+// Långt tryck: appen utför knappens andra funktion. Utan appen samma som kort tryck.
+void longQuick(int i) {
+  char evt[12];
+  snprintf(evt, sizeof(evt), "LONG B%d", i + 1);
+  if (!sendEvent(evt)) sendKey(quickButtons[i].modifier, quickButtons[i].keycode);
+}
+
+void longMedia(int i) {
+  char evt[16];
+  snprintf(evt, sizeof(evt), "LONG %s", MEDIA_EVT[i]);
+  if (!sendEvent(evt)) sendMedia(mediaUsage[i]);
 }
 
 // ---------- Rita ----------
@@ -535,6 +556,12 @@ void drawMedia(int i, bool pressed) {
   drawMediaIcon(i, r.x + r.w / 2, r.y + r.h / 2, TFT_WHITE);
 }
 
+// Vit ram = långt tryck registrerat
+void drawLongMark(const Rect& r, int radius) {
+  if (r.w == 0) return;
+  for (int k = 0; k < 4; k++) lcd.drawRoundRect(r.x + k, r.y + k, r.w - 2 * k, r.h - 2 * k, radius - k, TFT_WHITE);
+}
+
 void drawAll() {
   lcd.fillScreen(TFT_BLACK);
   drawStatus();
@@ -591,6 +618,9 @@ void setup() {
 int activeQuick = -1, activeMedia = -1;
 bool touching = false;
 bool swallowTouch = false;
+uint32_t touchStart = 0;
+bool longDone = false;      // långt tryck redan skickat för det här trycket
+int noTouch = 0;            // avläsningar i rad utan finger
 
 void processCommands() {
   std::vector<std::string> cmds;
@@ -663,8 +693,12 @@ void loop() {
   int32_t tx, ty;
   bool down = lcd.getTouch(&tx, &ty);
 
+  if (down) noTouch = 0; else if (touching) noTouch++;
+
   if (down && !touching) {               // nytt tryck
     touching = true;
+    touchStart = millis();
+    longDone = false;
     if (!screenOn) {                     // första trycket väcker bara skärmen
       wake();
       swallowTouch = true;
@@ -674,18 +708,31 @@ void loop() {
       for (int i = 0; i < 5; i++) {
         if (hit(quickRects[i], tx, ty)) {
           activeQuick = i;
-          drawQuick(i, true);
-          pressQuick(i);
+          drawQuick(i, true);            // skickas när fingret släpps eller trycket blir långt
         }
         if (hit(mediaRects[i], tx, ty)) {
           activeMedia = i;
           drawMedia(i, true);
-          pressMedia(i);
+          if (!mediaHasLong(i)) pressMedia(i);   // volym direkt
         }
       }
     }
-  } else if (!down && touching) {        // släppt
+  } else if (down && touching && !longDone && millis() - touchStart >= LONG_MS) {
+    if (activeQuick >= 0) {
+      longDone = true;
+      drawLongMark(quickRects[activeQuick], 12);
+      longQuick(activeQuick);
+    } else if (activeMedia >= 0 && mediaHasLong(activeMedia)) {
+      longDone = true;
+      drawLongMark(mediaRects[activeMedia], 10);
+      longMedia(activeMedia);
+    }
+  } else if (!down && touching && noTouch >= RELEASE_POLLS) {   // släppt
     touching = false;
+    if (!longDone) {                     // kort tryck
+      if (activeQuick >= 0) pressQuick(activeQuick);
+      if (activeMedia >= 0 && mediaHasLong(activeMedia)) pressMedia(activeMedia);
+    }
     if (activeQuick >= 0) drawQuick(activeQuick, false);
     if (activeMedia >= 0) drawMedia(activeMedia, false);
     activeQuick = activeMedia = -1;
