@@ -85,6 +85,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
 
     suspend fun handle(evt: String) {
         when {
+            evt.startsWith("LONG ") -> longPress(evt.substring(5).trim())
             evt.length == 2 && evt[0] == 'B' && evt[1].isDigit() -> selectButton(evt[1] - '1')
             evt == "PLAY" -> playPause()
             evt == "NEXT" -> skip(true)
@@ -100,10 +101,21 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     /** Snabbvalsknapp: utför den funktion som valts för knappen. */
     suspend fun selectButton(i: Int) {
         if (i !in 0..4) return
-        val a = prefs.action(i)
+        runAction(prefs.action(i), "Knapp ${i + 1}")
+    }
+
+    /** Långt tryck: knappens andra funktion, eller samma som kort tryck om ingen är vald. */
+    suspend fun longPress(slot: String) {
+        if (slot !in LONG_SLOTS) return
+        val a = prefs.longAction(slot)
+        DebugLog.log("Långt tryck $slot: ${a?.type ?: "samma som kort"}")
+        if (a == null) handle(slot) else runAction(a, "Långt tryck på ${longSlotName(slot)}")
+    }
+
+    suspend fun runAction(a: ButtonAction, who: String) {
         when (a.type) {
             ActionType.APP ->
-                if (a.param.isBlank()) speak("Knapp ${i + 1} har ingen app vald") else openAndPlay(a.param, null, appName(a.param))
+                if (a.param.isBlank()) speak("$who har ingen app vald") else openAndPlay(a.param, null, appName(a.param))
             ActionType.LINK -> openLink(a)
             ActionType.NOW_PLAYING -> nowPlaying()
             ActionType.TIME -> speakTime()
@@ -116,7 +128,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             ActionType.PREV -> skip(false)
             ActionType.CALL -> call(a)
             ActionType.VOICE -> voice()
-            ActionType.NONE -> speak("Knapp ${i + 1} har ingen funktion")
+            ActionType.NONE -> speak("$who har ingen funktion")
         }
     }
 

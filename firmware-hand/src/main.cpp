@@ -7,6 +7,9 @@
  * - Är Fjärrkontroll-appen ansluten skickas knapptrycken till den (B1–B5, PLAY),
  *   annars fungerar kontrollen som Bluetooth-tangentbord (reservläge).
  * - Volym skickas till appen (VOLUP/VOLDN), annars som mediatangent. Håll inne för att upprepa.
+ * - Långt tryck (håll i LONG_MS) på knapp 1–5, play, föregående och nästa skickar "LONG B1", "LONG PLAY" ...
+ *   till appen, som utför knappens andra funktion. Kort tryck skickas när knappen släpps.
+ *   Lång vibration när långt tryck har nåtts. Utan appen gör långt tryck samma som kort.
  * - Sover efter SLEEP_AFTER_MS utan tryck. Valfri knapp väcker, och det trycket utförs.
  * - Kort vibration + pip vid tryck, två vibrationer när den har anslutit.
  * - Skickar batterinivå till appen ("BAT 57"), varnar med pip vid lågt batteri.
@@ -97,6 +100,7 @@ void otaServiceSetup(NimBLEService* svc, const char* type) {
 #define LOW_BATTERY_PCT  15
 #define VIBRATE          1                       // 0 = av
 #define BEEP             1                       // 0 = av
+#define LONG_MS          600UL                   // håll inne så här länge för långt tryck
 
 enum BtnId { BTN1, BTN2, BTN3, BTN4, BTN5, BPLAY, BVOLDN, BVOLUP, BPREV, BNEXT, NUM_BTN };
 const uint8_t DIGITAL_PIN[6] = {1, 2, 3, 4, 5, 6};   // knapp 1-5 + play
@@ -162,6 +166,7 @@ void beep(uint16_t freq, uint16_t ms) {
 #endif
 }
 void feedbackPress()     { vibrate(35); }
+void feedbackLong()      { vibrate(140); }
 void feedbackConnected() { beep(1800, 60); vibrate(80); delay(80); beep(2400, 60); vibrate(80); }
 void feedbackLowBatt()   { beep(900, 150); delay(100); beep(700, 250); }
 
@@ -351,6 +356,15 @@ void doPress(int id) {
   }
 }
 
+const char* const BTN_NAME[NUM_BTN] = {"B1", "B2", "B3", "B4", "B5", "PLAY", "VOLDN", "VOLUP", "PREV", "NEXT"};
+bool hasLong(int id) { return id != BVOLDN && id != BVOLUP; }   // volym: håll inne = upprepa
+
+void doLong(int id) {
+  char evt[16];
+  snprintf(evt, sizeof(evt), "LONG %s", BTN_NAME[id]);
+  if (!sendEvent(evt)) doPress(id);    // utan appen: samma som kort tryck
+}
+
 void processCommands() {
   std::vector<std::string> cmds;
   { std::lock_guard<std::mutex> lock(cfgMutex); cmds.swap(pendingCmds); }
@@ -399,8 +413,12 @@ void goToSleep() {
 bool pressed[NUM_BTN];
 uint32_t pressedAt[NUM_BTN];
 uint32_t lastRepeat[NUM_BTN];
+bool longDone[NUM_BTN];     // långt tryck redan utfört för det här trycket
+bool ignorePress[NUM_BTN];  // trycktes när ingen telefon var ansluten
 uint32_t lastActivity = 0;
 int pendingWake = -1;       // knapp som väckte kontrollen
+bool wakeDecided = true;    // vet vi om väckningstrycket var kort eller långt?
+bool wakeLong = false;
 uint32_t wakeAt = 0;
 bool greeted = false;
 
@@ -432,8 +450,10 @@ void setup() {
   for (int i = 0; i < NUM_BTN; i++) {
     pressed[i] = (pendingWake == i);   // trycket som väckte räknas som redan nedtryckt
     pressedAt[i] = lastRepeat[i] = millis();
+    longDone[i] = ignorePress[i] = false;
   }
   if (pendingWake >= 0) feedbackPress();
+  wakeDecided = !(pendingWake >= 0 && hasLong(pendingWake));   // släpps före LONG_MS = kort, annars långt
 
   loadConfig();
   bleSetup();
@@ -470,11 +490,11 @@ void loop() {
   wasListening = listening;
 
   // Utför knapptrycket som väckte kontrollen när appen (eller telefonen) är redo
-  if (pendingWake >= 0) {
+  if (pendingWake >= 0 && wakeDecided) {
     bool ready = appListening() || (connCount > 0 && now - wakeAt > APP_WAIT_MS);
     if (ready) {
       delay(150);
-      doPress(pendingWake);
+      if (wakeLong) doLong(pendingWake); else doPress(pendingWake);
       pendingWake = -1;
     }
     else if (now - wakeAt > 20000) pendingWake = -1;   // ingen telefon i närheten
@@ -487,20 +507,30 @@ void loop() {
       pressed[i] = true;
       pressedAt[i] = lastRepeat[i] = now;
       lastActivity = now;
+      longDone[i] = false;
       feedbackPress();
-      if (connCount == 0) { beep(500, 120); }      // inte ansluten än
-      else doPress(i);
+      ignorePress[i] = connCount == 0;
+      if (ignorePress[i]) beep(500, 120);          // inte ansluten än
+      else if (!hasLong(i)) doPress(i);            // volym direkt; övriga när de släpps eller blir långa
     } else if (!down && pressed[i] && now - pressedAt[i] > 40) {
       pressed[i] = false;
+      bool shortPress = hasLong(i) && !longDone[i] && !ignorePress[i];
       pressedAt[i] = now;
       lastActivity = now;
-    } else if (down && pressed[i] && (i == BVOLDN || i == BVOLUP)) {
+      if (i == pendingWake && !wakeDecided) wakeDecided = true;   // väckningstrycket var kort
+      else if (shortPress) doPress(i);
+    } else if (down && pressed[i] && !hasLong(i)) {
       // håll inne volym = upprepa
       if (now - pressedAt[i] > 500 && now - lastRepeat[i] > 180) {
         lastRepeat[i] = now;
         lastActivity = now;
         doPress(i);
       }
+    } else if (down && pressed[i] && !longDone[i] && now - pressedAt[i] >= LONG_MS) {
+      longDone[i] = true;
+      lastActivity = now;
+      if (i == pendingWake && !wakeDecided) { feedbackLong(); wakeDecided = true; wakeLong = true; }
+      else if (!ignorePress[i]) { feedbackLong(); doLong(i); }
     }
   }
 

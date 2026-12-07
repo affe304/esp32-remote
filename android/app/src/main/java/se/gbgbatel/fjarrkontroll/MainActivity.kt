@@ -120,6 +120,8 @@ fun App() {
     val link = RemoteLink
     val buttons = remember { mutableStateListOf(*DEFAULTS.toTypedArray()) }
     val acts = remember { mutableStateListOf(*Array(5) { link.prefs.action(it) }) }
+    // Långt tryck: index 0–7 = LONG_SLOTS. I dialogerna nedan betyder knappnummer 0–4 kort tryck och 5–12 långt tryck.
+    val longActs = remember { mutableStateListOf<ButtonAction?>(*Array(LONG_SLOTS.size) { link.prefs.longAction(LONG_SLOTS[it]) }) }
     var typePickerFor by remember { mutableStateOf(-1) }
     var linkFor by remember { mutableStateOf(-1) }
     var choiceFor by remember { mutableStateOf<Pair<Int, ActionType>?>(null) }
@@ -182,6 +184,7 @@ fun App() {
     }
 
     fun appName(pkg: String) = apps.firstOrNull { it.pkg == pkg }?.label ?: link.actions.appName(pkg)
+    fun longText(k: Int) = longActs[k]?.describe(::appName) ?: "samma som kort tryck"
 
     fun saveButton(i: Int) = scope.launch {
         try { link.ble.write("SET ${i + 1};${buttons[i].toLine()}"); link.report("Knapp ${i + 1} sparad.") }
@@ -328,13 +331,37 @@ fun App() {
                 index = i,
                 b = buttons[i],
                 actionText = acts[i].describe(::appName),
+                longText = longText(i),
                 hasAction = acts[i].type != ActionType.NONE,
                 connected = link.connected,
                 onChange = { buttons[i] = it },
                 onPickAction = { typePickerFor = i },
+                onPickLong = { typePickerFor = 5 + i },
                 onTest = { scope.launch { link.actions.selectButton(i) } },
                 onSave = { saveButton(i) }
             )
+        }
+
+        // ---- Långt tryck på mediaknapparna ----
+        item {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Långt tryck på play, nästa och föregående", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(
+                        "Håll inne knappen tills fjärren vibrerar en längre stund (0,6 s). Gäller handkontrollen utan skärm. " +
+                            "Volymknapparna upprepar när man håller inne.",
+                        fontSize = 14.sp
+                    )
+                    listOf("PLAY", "NEXT", "PREV").forEach { slot ->
+                        val k = LONG_SLOTS.indexOf(slot)
+                        Text(longSlotName(slot).replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold)
+                        OutlinedButton(onClick = { typePickerFor = 5 + k }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                            Text(longText(k), modifier = Modifier.weight(1f))
+                            Text("▾")
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -357,7 +384,15 @@ fun App() {
         }
     }
 
-    fun assign(i: Int, a: ButtonAction) {
+    fun assign(i: Int, a: ButtonAction?) {
+        if (i >= 5) {                                   // långt tryck
+            val slot = LONG_SLOTS[i - 5]
+            longActs[i - 5] = a
+            link.prefs.setLongAction(slot, a)
+            link.report("Långt tryck på ${longSlotName(slot)}: ${a?.describe(::appName) ?: "samma som kort tryck"}")
+            return
+        }
+        if (a == null) return
         acts[i] = a
         link.prefs.setAction(i, a)
         buttons[i] = buttons[i].copy(label = a.suggestedLabel(::appName))
@@ -386,7 +421,12 @@ fun App() {
     }
 
     if (typePickerFor >= 0) {
-        ActionTypePicker(onDismiss = { typePickerFor = -1 }) { type ->
+        val isLong = typePickerFor >= 5
+        ActionTypePicker(
+            title = if (isLong) "Långt tryck på ${longSlotName(LONG_SLOTS[typePickerFor - 5])}" else "Vad ska knappen göra?",
+            onSame = if (isLong) ({ val t = typePickerFor; typePickerFor = -1; assign(t, null) }) else null,
+            onDismiss = { typePickerFor = -1 }
+        ) { type ->
             val i = typePickerFor
             typePickerFor = -1
             when (type) {
@@ -413,7 +453,7 @@ fun App() {
     }
 
     if (linkFor >= 0) {
-        val cur = acts[linkFor].takeIf { it.type == ActionType.LINK }
+        val cur = (if (linkFor < 5) acts[linkFor] else longActs[linkFor - 5])?.takeIf { it.type == ActionType.LINK }
         LinkDialog(cur?.param ?: "", cur?.name ?: "", onDismiss = { linkFor = -1 }) { url, name ->
             val i = linkFor
             linkFor = -1
@@ -472,10 +512,12 @@ fun ButtonCard(
     index: Int,
     b: QuickButton,
     actionText: String,
+    longText: String,
     hasAction: Boolean,
     connected: Boolean,
     onChange: (QuickButton) -> Unit,
     onPickAction: () -> Unit,
+    onPickLong: () -> Unit,
     onTest: () -> Unit,
     onSave: () -> Unit,
 ) {
@@ -501,6 +543,10 @@ fun ButtonCard(
 
             OutlinedButton(onClick = onPickAction, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
                 Text(actionText, modifier = Modifier.weight(1f))
+                Text("▾")
+            }
+            OutlinedButton(onClick = onPickLong, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                Text("Långt tryck: $longText", modifier = Modifier.weight(1f))
                 Text("▾")
             }
 
@@ -557,13 +603,25 @@ fun AppPicker(apps: List<AppEntry>, onDismiss: () -> Unit, onPick: (AppEntry) ->
 }
 
 @Composable
-fun ActionTypePicker(onDismiss: () -> Unit, onPick: (ActionType) -> Unit) {
+fun ActionTypePicker(
+    title: String = "Vad ska knappen göra?",
+    onSame: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+    onPick: (ActionType) -> Unit,
+) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
             Column(Modifier.padding(16.dp)) {
-                Text("Vad ska knappen göra?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.weight(1f, fill = false)) {
+                    if (onSame != null) item {
+                        Column(Modifier.fillMaxWidth().clickable { onSame() }.padding(vertical = 10.dp)) {
+                            Text("Samma som kort tryck", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Ingen egen funktion för långt tryck", fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                        }
+                    }
                     items(ActionType.values().toList()) { t ->
                         Column(Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp)) {
                             Text(t.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)

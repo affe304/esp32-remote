@@ -18,6 +18,16 @@ enum class ActionType(val title: String, val hint: String) {
     NONE("Ingenting", "Knappen gör inget"),
 }
 
+/** Knappar på handkontrollen som har ett långt tryck (fjärrens namn i "LONG B1" osv.). */
+val LONG_SLOTS: List<String> = listOf("B1", "B2", "B3", "B4", "B5", "PLAY", "NEXT", "PREV")
+
+fun longSlotName(slot: String): String = when (slot) {
+    "PLAY" -> "play"
+    "NEXT" -> "nästa"
+    "PREV" -> "föregående"
+    else -> "knapp ${slot.drop(1)}"
+}
+
 data class ButtonAction(val type: ActionType, val param: String = "", val name: String = "") {
     fun serialize(): String = listOf(type.name, param, name).joinToString(SEP)
 

@@ -34,6 +34,13 @@ class AppPrefs(ctx: Context) {
         if (a.type == ActionType.APP) setPkg(i, a.param)
     }
 
+    /** Långt tryck på en knapp (LONG_SLOTS). null = samma som kort tryck. */
+    fun longAction(slot: String): ButtonAction? = ButtonAction.parse(p.getString("long_$slot", null))
+
+    fun setLongAction(slot: String, a: ButtonAction?) {
+        if (a == null) p.edit().remove("long_$slot").apply() else p.edit().putString("long_$slot", a.serialize()).apply()
+    }
+
     var speech: Boolean
         get() = p.getBoolean("speech", true)
         set(v) = p.edit().putBoolean("speech", v).apply()
