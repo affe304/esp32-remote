@@ -219,6 +219,8 @@ fun App() {
                     Text("Senaste knapptryck: ${link.lastEvent.ifBlank { "inget än" }}", fontSize = 14.sp)
                     Text(link.status, fontSize = 14.sp,
                         color = if (link.statusIsError) Bad else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                    if (!link.connected) OutlinedButton(onClick = { scope.launch { link.pairNew() } }, enabled = btOk,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Parkoppla fjärrkontroll") }
                     SwitchRow("Fjärrkontrollen aktiv", serviceOn, enabled = btOk) {
                         serviceOn = it
                         if (it) link.startService(ctx) else link.stopService(ctx)

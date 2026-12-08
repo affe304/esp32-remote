@@ -96,13 +96,33 @@ object RemoteLink {
         }
     }
 
+    /** Söker efter en fjärrkontroll som annonserar och parkopplar den med den här telefonen. */
+    suspend fun pairNew() {
+        if (!ble.isEnabled) { report("Bluetooth är avstängt.", true); return }
+        report("Söker fjärrkontroll… tryck på en knapp på fjärren för att väcka den.")
+        val dev = ble.scan(15_000)
+        if (dev == null) {
+            report("Hittade ingen fjärrkontroll. Är den på? En fjärr som redan är ansluten till en annan telefon syns inte.", true)
+            return
+        }
+        if (dev.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED) { report("${dev.name ?: "Fjärrkontrollen"} är redan parkopplad."); return }
+        report("Parkopplar ${dev.name ?: "fjärrkontrollen"}… godkänn i rutan som visas.")
+        runCatching { dev.createBond() }.onFailure { report("Kunde inte parkoppla: ${it.message}", true) }
+    }
+
     fun report(msg: String, err: Boolean = false) { status = msg; statusIsError = err; DebugLog.log((if (err) "FEL: " else "") + msg) }
 
     /** Försöker ansluta till fjärrkontrollen en gång. */
     suspend fun connectOnce(): Boolean {
         if (!ble.isEnabled) { report("Bluetooth är avstängt.", true); return false }
-        val candidates = ble.bondedRemotes().ifEmpty { listOfNotNull(ble.scan()) }
-        if (candidates.isEmpty()) { report("Hittade ingen ESP32. Är den på och parkopplad?", true); return false }
+        // Bara fjärrkontroller som är parkopplade med just den här telefonen. Tidigare söktes annars
+        // vilken fjärr som helst upp, och då styrde en fjärr två telefoner samtidigt.
+        val candidates = ble.bondedRemotes()
+        if (candidates.isEmpty()) {
+            report("Ingen fjärrkontroll är parkopplad med den här telefonen. Tryck på Parkoppla fjärrkontroll, eller parkoppla den under Bluetooth i telefonens inställningar.", true)
+            kotlinx.coroutines.delay(5_000)
+            return false
+        }
         var last: Throwable? = null
         for (dev in candidates) {
             if (!connected) report("Väntar på ${dev.name ?: "fjärrkontrollen"} (tryck på en knapp för att väcka den)…")

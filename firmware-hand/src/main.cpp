@@ -200,15 +200,24 @@ NimBLECharacteristic* mediaInput = nullptr;
 NimBLECharacteristic* evtChar = nullptr;
 volatile int connCount = 0;
 volatile bool justConnected = false;
+volatile uint16_t activeConn = BLE_HS_CONN_HANDLE_NONE;
 
+// Bara en telefon åt gången: ingen annonsering medan en telefon är ansluten, och en andra
+// anslutning som hinner in kopplas ner direkt. Annars styr fjärren alla telefoner som har appen.
 class ServerCB : public NimBLEServerCallbacks {
-  void onConnect(NimBLEServer* s) override {
-    connCount++;
+  void onConnect(NimBLEServer* s, ble_gap_conn_desc* desc) override {
+    if (activeConn != BLE_HS_CONN_HANDLE_NONE && activeConn != desc->conn_handle) {
+      s->disconnect(desc->conn_handle);
+      return;
+    }
+    activeConn = desc->conn_handle;
+    connCount = 1;
     justConnected = true;
-    NimBLEDevice::startAdvertising();
   }
-  void onDisconnect(NimBLEServer* s) override {
-    if (connCount > 0) connCount--;
+  void onDisconnect(NimBLEServer* s, ble_gap_conn_desc* desc) override {
+    if (desc->conn_handle != activeConn) return;   // en avvisad extra anslutning
+    activeConn = BLE_HS_CONN_HANDLE_NONE;
+    connCount = 0;
     NimBLEDevice::startAdvertising();
   }
 };
@@ -311,6 +320,7 @@ void bleSetup() {
 
   NimBLEServer* server = NimBLEDevice::createServer();
   server->setCallbacks(new ServerCB());
+  server->advertiseOnDisconnect(false);   // ServerCB startar annonseringen bara när den anslutna telefonen släpper
 
   hid = new NimBLEHIDDevice(server);
   kbInput = hid->inputReport(1);
