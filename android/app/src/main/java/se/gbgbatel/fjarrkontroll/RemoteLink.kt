@@ -54,6 +54,43 @@ class AppPrefs(ctx: Context) {
         get() = p.getBoolean("auto_connect", true)
         set(v) { p.edit().putBoolean("auto_connect", v).apply() }
 
+    /** Förbjudna tider: knapptryck ignoreras och en röst säger ett meddelande i stället. */
+    var quietOn: Boolean
+        get() = p.getBoolean("quiet_on", false)
+        set(v) = p.edit().putBoolean("quiet_on", v).apply()
+    var quietFrom: Int // minuter från midnatt
+        get() = p.getInt("quiet_from", 21 * 60)
+        set(v) = p.edit().putInt("quiet_from", v).apply()
+    var quietTo: Int
+        get() = p.getInt("quiet_to", 7 * 60)
+        set(v) = p.edit().putInt("quiet_to", v).apply()
+    var quietDays: Int // bit 0 = måndag ... bit 6 = söndag
+        get() = p.getInt("quiet_days", 127)
+        set(v) = p.edit().putInt("quiet_days", v).apply()
+    var quietSpeak: Boolean
+        get() = p.getBoolean("quiet_speak", true)
+        set(v) = p.edit().putBoolean("quiet_speak", v).apply()
+    var quietMsg: String
+        get() = p.getString("quiet_msg", null) ?: "Nu är det inte tillåtet att använda fjärrkontrollen."
+        set(v) = p.edit().putString("quiet_msg", v).apply()
+
+    /** True om nu är en förbjuden tid. Tiden kan gå över midnatt; dagen räknas från när tiden började. */
+    fun isQuietNow(): Boolean {
+        if (!quietOn) return false
+        val c = java.util.Calendar.getInstance()
+        val now = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+        val dow = (c.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 // måndag = 0
+        val from = quietFrom; val to = quietTo
+        fun day(d: Int) = quietDays and (1 shl ((d % 7 + 7) % 7)) != 0
+        return when {
+            from == to -> false
+            from < to -> now in from until to && day(dow)
+            now >= from -> day(dow)
+            now < to -> day(dow - 1)
+            else -> false
+        }
+    }
+
     var speech: Boolean
         get() = p.getBoolean("speech", true)
         set(v) = p.edit().putBoolean("speech", v).apply()

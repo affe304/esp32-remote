@@ -83,7 +83,18 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             ?: m.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
     }
 
+    private var lastQuietSpeak = 0L
+
     suspend fun handle(evt: String) {
+        if (!evt.startsWith("BAT ") && prefs.isQuietNow()) {
+            DebugLog.log("Förbjuden tid: $evt ignoreras")
+            val now = System.currentTimeMillis()
+            if (prefs.quietSpeak && ttsReady && now - lastQuietSpeak > 8000) {
+                lastQuietSpeak = now
+                tts.speak(prefs.quietMsg, TextToSpeech.QUEUE_FLUSH, null, "fkq")
+            }
+            return
+        }
         when {
             evt.startsWith("LONG ") -> longPress(evt.substring(5).trim())
             evt.length == 2 && evt[0] == 'B' && evt[1].isDigit() -> selectButton(evt[1] - '1')

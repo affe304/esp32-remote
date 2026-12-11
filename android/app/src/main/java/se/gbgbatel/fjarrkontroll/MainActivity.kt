@@ -245,6 +245,9 @@ fun App() {
             }
         }
 
+        // ---- Förbjudna tider ----
+        item { QuietCard(link.prefs) }
+
         // ---- Engångsinställning ----
         if (!allOk) item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -766,6 +769,50 @@ fun AppUpdateCard() {
             else OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text("Ladda ner appen från GitHub") }
             Text("Öppna filen när den laddats ner och välj Uppdatera.", fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+        }
+    }
+}
+
+
+@Composable
+fun QuietCard(prefs: AppPrefs) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var on by remember { mutableStateOf(prefs.quietOn) }
+    var from by remember { mutableStateOf(prefs.quietFrom) }
+    var to by remember { mutableStateOf(prefs.quietTo) }
+    var days by remember { mutableStateOf(prefs.quietDays) }
+    var speak by remember { mutableStateOf(prefs.quietSpeak) }
+    var msg by remember { mutableStateOf(prefs.quietMsg) }
+    fun fmt(m: Int) = "%02d:%02d".format(m / 60, m % 60)
+    fun pick(cur: Int, set: (Int) -> Unit) {
+        android.app.TimePickerDialog(ctx, { _, h, mi -> set(h * 60 + mi) }, cur / 60, cur % 60, true).show()
+    }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Förbjudna tider", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            SwitchRow("Ignorera knapptryck vissa tider", on) { on = it; prefs.quietOn = it }
+            if (on) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { pick(from) { from = it; prefs.quietFrom = it } },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Från ${fmt(from)}") }
+                    OutlinedButton(onClick = { pick(to) { to = it; prefs.quietTo = it } },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Till ${fmt(to)}") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val names = listOf("M", "T", "O", "T", "F", "L", "S")
+                    names.forEachIndexed { i, n ->
+                        val sel = days and (1 shl i) != 0
+                        (if (sel) Button(onClick = { days = days xor (1 shl i); prefs.quietDays = days },
+                            contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) { Text(n) }
+                        else OutlinedButton(onClick = { days = days xor (1 shl i); prefs.quietDays = days },
+                            contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) { Text(n) })
+                    }
+                }
+                SwitchRow("Säg ett meddelande med röst", speak) { speak = it; prefs.quietSpeak = it }
+                if (speak) OutlinedTextField(value = msg, onValueChange = { msg = it; prefs.quietMsg = it },
+                    label = { Text("Meddelande") }, modifier = Modifier.fillMaxWidth())
+                Text("Gäller bara den här telefonen. Tider som går över midnatt räknas från dagen de börjar.", fontSize = 13.sp)
+            }
         }
     }
 }
