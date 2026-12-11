@@ -191,6 +191,7 @@ object RemoteLink {
         report("Söker fjärrkontroll… tryck på en knapp på fjärren för att väcka den.")
         val dev = ble.scan(15_000)
         if (dev == null) {
+            if (connected) return // appen hann ansluta under sökningen
             report("Hittade ingen fjärrkontroll. Är den på? En fjärr som används av en annan telefon syns inte.", true)
             return
         }
@@ -244,6 +245,11 @@ object RemoteLink {
                 ble.connect(dev)
                 try { ble.enableEvents() } catch (e: Throwable) { last = e }
                 connected = true
+                if (prefs.remoteAddr == null || prefs.remoteAddr == dev.address) {
+                    prefs.remoteAddr = dev.address
+                    remoteLabel = (dev.name ?: "Fjärrkontroll") + " (" + dev.address.takeLast(5) + ")"
+                    prefs.remoteName = remoteLabel
+                }
                 fwInfo = runCatching { ble.readVersion() }.getOrNull()
                 report(if (last == null) "Ansluten. Knapparna styrs av appen." else (last.message ?: "Ansluten"), last != null)
                 return true
