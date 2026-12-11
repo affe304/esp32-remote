@@ -41,6 +41,19 @@ class AppPrefs(ctx: Context) {
         if (a == null) p.edit().remove("long_$slot").apply() else p.edit().putString("long_$slot", a.serialize()).apply()
     }
 
+    /** Fjärrkontroll som valts i appen utan parkoppling, så att telefonen inte blir ett tangentbord. */
+    var remoteAddr: String?
+        get() = p.getString("remote_addr", null)
+        set(v) { p.edit().putString("remote_addr", v).apply() }
+    var remoteName: String?
+        get() = p.getString("remote_name", null)
+        set(v) { p.edit().putString("remote_name", v).apply() }
+
+    /** Anslut automatiskt när fjärren vaknar. Av = bara efter Anslut nu. */
+    var autoConnect: Boolean
+        get() = p.getBoolean("auto_connect", true)
+        set(v) { p.edit().putBoolean("auto_connect", v).apply() }
+
     var speech: Boolean
         get() = p.getBoolean("speech", true)
         set(v) = p.edit().putBoolean("speech", v).apply()
@@ -72,6 +85,12 @@ object RemoteLink {
     var battery by mutableStateOf(-1)
     var lastEvent by mutableStateOf("")
 
+    // Anslutning: automatiskt (inställning per telefon) eller med Anslut nu / Koppla från
+    var remoteLabel by mutableStateOf<String?>(null)
+    var manualWanted by mutableStateOf(false)
+    var userDisconnected by mutableStateOf(false)
+    fun wantConnection() = !userDisconnected && (prefs.autoConnect || manualWanted)
+
     // Firmware i fjärrkontrollen
     var fwInfo by mutableStateOf<String?>(null)      // "fnk0104s;8" eller null (äldre firmware)
     var latestFw by mutableStateOf(-1)
@@ -85,7 +104,12 @@ object RemoteLink {
         ble = BleClient(app)
         prefs = AppPrefs(app)
         actions = MediaActions(app, prefs)
-        ble.onDisconnected = { connected = false; report("Fjärrkontrollen sover eller är utom räckhåll – ansluter när en knapp trycks.") }
+        remoteLabel = prefs.remoteName ?: prefs.remoteAddr
+        ble.onDisconnected = {
+            connected = false
+            if (!wantConnection()) report(if (prefs.autoConnect) "Frånkopplad. Tryck Anslut nu för att ansluta igen." else "Inte ansluten. Tryck Anslut nu när du vill använda fjärren.")
+            else report("Fjärrkontrollen sover eller är utom räckhåll – ansluter när en knapp trycks.")
+        }
         ble.onEvent = { evt ->
             if (evt.startsWith("OTA ")) {
                 otaEvent?.complete(evt)
@@ -96,18 +120,46 @@ object RemoteLink {
         }
     }
 
-    /** Söker efter en fjärrkontroll som annonserar och parkopplar den med den här telefonen. */
-    suspend fun pairNew() {
+    /**
+     * Söker efter en fjärrkontroll och väljer den för den här telefonen. Ingen parkoppling: då kopplar
+     * Android inte upp fjärren som tangentbord av sig själv, och appen bestämmer när den ansluts.
+     */
+    suspend fun chooseRemote(ctx: Context) {
         if (!ble.isEnabled) { report("Bluetooth är avstängt.", true); return }
+        if (connected) disconnectNow("Söker efter en annan fjärrkontroll…")
         report("Söker fjärrkontroll… tryck på en knapp på fjärren för att väcka den.")
         val dev = ble.scan(15_000)
         if (dev == null) {
-            report("Hittade ingen fjärrkontroll. Är den på? En fjärr som redan är ansluten till en annan telefon syns inte.", true)
+            report("Hittade ingen fjärrkontroll. Är den på? En fjärr som används av en annan telefon syns inte.", true)
             return
         }
-        if (dev.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED) { report("${dev.name ?: "Fjärrkontrollen"} är redan parkopplad."); return }
-        report("Parkopplar ${dev.name ?: "fjärrkontrollen"}… godkänn i rutan som visas.")
-        runCatching { dev.createBond() }.onFailure { report("Kunde inte parkoppla: ${it.message}", true) }
+        prefs.remoteAddr = dev.address
+        prefs.remoteName = dev.name
+        remoteLabel = (dev.name ?: "Fjärrkontroll") + " (" + dev.address.takeLast(5) + ")"
+        prefs.remoteName = remoteLabel
+        report("Vald: $remoteLabel. Ansluter…")
+        connectNow(ctx)
+    }
+
+    fun forgetRemote() {
+        prefs.remoteAddr = null
+        prefs.remoteName = null
+        remoteLabel = null
+        disconnectNow("Fjärrkontrollen är bortglömd på den här telefonen.")
+    }
+
+    fun connectNow(ctx: Context) {
+        userDisconnected = false
+        manualWanted = true
+        startService(ctx)
+    }
+
+    fun disconnectNow(msg: String = "Frånkopplad. Tryck Anslut nu för att ansluta igen.") {
+        userDisconnected = true
+        manualWanted = false
+        runCatching { ble.close() }
+        connected = false
+        report(msg)
     }
 
     fun report(msg: String, err: Boolean = false) { status = msg; statusIsError = err; DebugLog.log((if (err) "FEL: " else "") + msg) }
@@ -115,11 +167,12 @@ object RemoteLink {
     /** Försöker ansluta till fjärrkontrollen en gång. */
     suspend fun connectOnce(): Boolean {
         if (!ble.isEnabled) { report("Bluetooth är avstängt.", true); return false }
-        // Bara fjärrkontroller som är parkopplade med just den här telefonen. Tidigare söktes annars
-        // vilken fjärr som helst upp, och då styrde en fjärr två telefoner samtidigt.
-        val candidates = ble.bondedRemotes()
+        // Bara fjärrkontrollen som valts i appen och fjärrar som är parkopplade med telefonen. Tidigare
+        // söktes vilken fjärr som helst upp, och då styrde en fjärr två telefoner samtidigt.
+        val chosen = prefs.remoteAddr?.let { ble.device(it) }
+        val candidates = (listOfNotNull(chosen) + ble.bondedRemotes()).distinctBy { it.address }
         if (candidates.isEmpty()) {
-            report("Ingen fjärrkontroll är parkopplad med den här telefonen. Tryck på Parkoppla fjärrkontroll, eller parkoppla den under Bluetooth i telefonens inställningar.", true)
+            report("Ingen fjärrkontroll är vald för den här telefonen. Tryck på Välj fjärrkontroll.", true)
             kotlinx.coroutines.delay(5_000)
             return false
         }

@@ -128,6 +128,7 @@ fun App() {
     var contactFor by remember { mutableStateOf(-1) }
     var speech by remember { mutableStateOf(link.prefs.speech) }
     var serviceOn by remember { mutableStateOf(link.prefs.serviceOn) }
+    var autoConnect by remember { mutableStateOf(link.prefs.autoConnect) }
     var pickerFor by remember { mutableStateOf(-1) }
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
 
@@ -219,8 +220,22 @@ fun App() {
                     Text("Senaste knapptryck: ${link.lastEvent.ifBlank { "inget än" }}", fontSize = 14.sp)
                     Text(link.status, fontSize = 14.sp,
                         color = if (link.statusIsError) Bad else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
-                    if (!link.connected) OutlinedButton(onClick = { scope.launch { link.pairNew() } }, enabled = btOk,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Parkoppla fjärrkontroll") }
+                    Text(link.remoteLabel?.let { "Vald fjärrkontroll: $it" } ?: "Ingen fjärrkontroll vald i appen", fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (link.connected)
+                            OutlinedButton(onClick = { link.disconnectNow() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Koppla från") }
+                        else
+                            Button(onClick = { serviceOn = true; link.connectNow(ctx) }, enabled = btOk, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Anslut nu") }
+                        OutlinedButton(onClick = { serviceOn = true; scope.launch { link.chooseRemote(ctx) } }, enabled = btOk,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(if (link.remoteLabel != null) "Byt fjärrkontroll" else "Välj fjärrkontroll") }
+                    }
+                    SwitchRow("Anslut automatiskt", autoConnect) {
+                        autoConnect = it; link.prefs.autoConnect = it
+                        if (it) link.userDisconnected = false
+                    }
+                    if (!autoConnect && !link.connected) Text("Ansluter bara när du trycker Anslut nu, och tills du trycker Koppla från.", fontSize = 13.sp)
+                    if (link.remoteLabel != null && !link.connected)
+                        TextButton(onClick = { link.forgetRemote() }) { Text("Glöm vald fjärrkontroll") }
                     SwitchRow("Fjärrkontrollen aktiv", serviceOn, enabled = btOk) {
                         serviceOn = it
                         if (it) link.startService(ctx) else link.stopService(ctx)

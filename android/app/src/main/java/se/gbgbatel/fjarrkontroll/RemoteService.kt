@@ -59,6 +59,11 @@ class RemoteService : Service() {
         if (loop?.isActive != true) {
             loop = RemoteLink.scope.launch {
                 while (isActive) {
+                    if (!RemoteLink.wantConnection()) {          // Anslut automatiskt av, eller Koppla från
+                        if (RemoteLink.connected || RemoteLink.ble.isConnected) { RemoteLink.ble.close(); RemoteLink.connected = false }
+                        delay(1_000)
+                        continue
+                    }
                     if (!RemoteLink.connected || !RemoteLink.ble.isConnected) {
                         RemoteLink.connected = false
                         RemoteLink.connectOnce()

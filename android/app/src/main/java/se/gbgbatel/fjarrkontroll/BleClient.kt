@@ -293,4 +293,7 @@ class BleClient(private val ctx: Context) {
     }
 
     fun close() = closeInternal()
+
+    /** Enhet ur en sparad adress (fjärr som valts i appen utan parkoppling). */
+    fun device(addr: String): BluetoothDevice? = runCatching { adapter?.getRemoteDevice(addr) }.getOrNull()
 }
