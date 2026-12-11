@@ -17,6 +17,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** Sparade inställningar i telefonen: vilken app varje knapp startar m.m. */
+val QUIET_PRESETS = listOf(
+    "Nu är det inte tillåtet att använda fjärrkontrollen.",
+    "Det är läggdags. Fjärrkontrollen är avstängd.",
+    "Nu är det tyst tid. Försök igen senare.",
+    "Fjärrkontrollen vilar just nu.",
+    "Inte nu. Fråga mamma eller pappa.",
+    "Det är skoltid. Fjärrkontrollen är avstängd.",
+    "Nu är det dags att göra något annat.",
+)
+
 class AppPrefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("fjarrkontroll", Context.MODE_PRIVATE)
 
@@ -70,7 +80,21 @@ class AppPrefs(ctx: Context) {
     var quietSpeak: Boolean
         get() = p.getBoolean("quiet_speak", true)
         set(v) = p.edit().putBoolean("quiet_speak", v).apply()
-    var quietMsg: String
+    /** 0 = färdig fras, 1 = egen text, 2 = egen inspelning */
+    var quietMode: Int
+        get() = p.getInt("quiet_mode", 0)
+        set(v) = p.edit().putInt("quiet_mode", v).apply()
+    var quietPreset: Int
+        get() = p.getInt("quiet_preset", 0)
+        set(v) = p.edit().putInt("quiet_preset", v).apply()
+    var quietText: String
+        get() = p.getString("quiet_text", null) ?: ""
+        set(v) = p.edit().putString("quiet_text", v).apply()
+    /** Texten som sägs i läge 0 och 1. */
+    val quietMsg: String
+        get() = if (quietMode == 1 && quietText.isNotBlank()) quietText
+                else QUIET_PRESETS[quietPreset.coerceIn(0, QUIET_PRESETS.size - 1)]
+    var quietMsgOld: String
         get() = p.getString("quiet_msg", null) ?: "Nu är det inte tillåtet att använda fjärrkontrollen."
         set(v) = p.edit().putString("quiet_msg", v).apply()
 

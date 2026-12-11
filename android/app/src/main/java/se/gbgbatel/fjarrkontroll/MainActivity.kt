@@ -782,10 +782,46 @@ fun QuietCard(prefs: AppPrefs) {
     var to by remember { mutableStateOf(prefs.quietTo) }
     var days by remember { mutableStateOf(prefs.quietDays) }
     var speak by remember { mutableStateOf(prefs.quietSpeak) }
-    var msg by remember { mutableStateOf(prefs.quietMsg) }
+    var mode by remember { mutableStateOf(prefs.quietMode) }
+    var preset by remember { mutableStateOf(prefs.quietPreset) }
+    var text by remember { mutableStateOf(prefs.quietText) }
+    var recording by remember { mutableStateOf<android.media.MediaRecorder?>(null) }
+    var hasRec by remember { mutableStateOf(java.io.File(ctx.filesDir, "quiet.m4a").exists()) }
+    val file = java.io.File(ctx.filesDir, "quiet.m4a")
     fun fmt(m: Int) = "%02d:%02d".format(m / 60, m % 60)
     fun pick(cur: Int, set: (Int) -> Unit) {
         android.app.TimePickerDialog(ctx, { _, h, mi -> set(h * 60 + mi) }, cur / 60, cur % 60, true).show()
+    }
+    fun startRec() {
+        try {
+            @Suppress("DEPRECATION")
+            val r = if (Build.VERSION.SDK_INT >= 31) android.media.MediaRecorder(ctx) else android.media.MediaRecorder()
+            r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+            r.setOutputFile(file.absolutePath)
+            r.prepare(); r.start(); recording = r
+        } catch (e: Exception) { DebugLog.log("Inspelning misslyckades: ${e.message}") }
+    }
+    fun stopRec() {
+        try { recording?.stop() } catch (_: Exception) {}
+        try { recording?.release() } catch (_: Exception) {}
+        recording = null; hasRec = file.exists() && file.length() > 0
+        prefs.quietMode = 2; mode = 2
+    }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) startRec() }
+    fun playTest() {
+        if (mode == 2 && hasRec) {
+            try { val mp = android.media.MediaPlayer(); mp.setDataSource(file.absolutePath)
+                mp.setOnCompletionListener { it.release() }; mp.prepare(); mp.start() } catch (_: Exception) {}
+        } else {
+            lateinit var t: android.speech.tts.TextToSpeech
+            t = android.speech.tts.TextToSpeech(ctx) { st ->
+                if (st == android.speech.tts.TextToSpeech.SUCCESS) {
+                    t.language = java.util.Locale("sv", "SE"); t.speak(prefs.quietMsg, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "t")
+                }
+            }
+        }
     }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -799,8 +835,7 @@ fun QuietCard(prefs: AppPrefs) {
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Till ${fmt(to)}") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val names = listOf("M", "T", "O", "T", "F", "L", "S")
-                    names.forEachIndexed { i, n ->
+                    listOf("M", "T", "O", "T", "F", "L", "S").forEachIndexed { i, n ->
                         val sel = days and (1 shl i) != 0
                         (if (sel) Button(onClick = { days = days xor (1 shl i); prefs.quietDays = days },
                             contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) { Text(n) }
@@ -808,9 +843,43 @@ fun QuietCard(prefs: AppPrefs) {
                             contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) { Text(n) })
                     }
                 }
-                SwitchRow("Säg ett meddelande med röst", speak) { speak = it; prefs.quietSpeak = it }
-                if (speak) OutlinedTextField(value = msg, onValueChange = { msg = it; prefs.quietMsg = it },
-                    label = { Text("Meddelande") }, modifier = Modifier.fillMaxWidth())
+                SwitchRow("Säg något när någon trycker", speak) { speak = it; prefs.quietSpeak = it }
+                if (speak) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("Färdig fras", "Egen text", "Inspelad").forEachIndexed { i, n ->
+                            (if (mode == i) Button(onClick = { mode = i; prefs.quietMode = i },
+                                contentPadding = PaddingValues(4.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) { Text(n, fontSize = 13.sp) }
+                            else OutlinedButton(onClick = { mode = i; prefs.quietMode = i },
+                                contentPadding = PaddingValues(4.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) { Text(n, fontSize = 13.sp) })
+                        }
+                    }
+                    when (mode) {
+                        0 -> QUIET_PRESETS.forEachIndexed { i, s ->
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                    .clickable { preset = i; prefs.quietPreset = i }) {
+                                Text(if (preset == i) "●" else "○", modifier = Modifier.padding(end = 8.dp))
+                                Text(s, fontSize = 15.sp)
+                            }
+                        }
+                        1 -> OutlinedTextField(value = text, onValueChange = { text = it; prefs.quietText = it },
+                            label = { Text("Text som sägs") }, modifier = Modifier.fillMaxWidth())
+                        else -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (recording == null)
+                                    Button(onClick = {
+                                        if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRec()
+                                        else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(if (hasRec) "Spela in igen" else "Spela in") }
+                                else
+                                    Button(onClick = { stopRec() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Stoppa ● spelar in") }
+                            }
+                            if (!hasRec && recording == null) Text("Ingen inspelning ännu. Då används den färdiga frasen.", fontSize = 13.sp)
+                        }
+                    }
+                    OutlinedButton(onClick = { playTest() }, enabled = recording == null,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Provlyssna") }
+                }
                 Text("Gäller bara den här telefonen. Tider som går över midnatt räknas från dagen de börjar.", fontSize = 13.sp)
             }
         }

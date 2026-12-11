@@ -89,9 +89,17 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (!evt.startsWith("BAT ") && prefs.isQuietNow()) {
             DebugLog.log("Förbjuden tid: $evt ignoreras")
             val now = System.currentTimeMillis()
-            if (prefs.quietSpeak && ttsReady && now - lastQuietSpeak > 8000) {
+            if (prefs.quietSpeak && now - lastQuietSpeak > 8000) {
                 lastQuietSpeak = now
-                tts.speak(prefs.quietMsg, TextToSpeech.QUEUE_FLUSH, null, "fkq")
+                val f = java.io.File(ctx.filesDir, "quiet.m4a")
+                if (prefs.quietMode == 2 && f.exists()) {
+                    try {
+                        val mp = android.media.MediaPlayer()
+                        mp.setDataSource(f.absolutePath)
+                        mp.setOnCompletionListener { it.release() }
+                        mp.prepare(); mp.start()
+                    } catch (e: Exception) { DebugLog.log("Kunde inte spela inspelning: ${e.message}") }
+                } else if (ttsReady) tts.speak(prefs.quietMsg, TextToSpeech.QUEUE_FLUSH, null, "fkq")
             }
             return
         }
