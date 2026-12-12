@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 /** Håller Bluetooth-anslutningen till fjärrkontrollen igång i bakgrunden. */
 class RemoteService : Service() {
     private var loop: Job? = null
+    private var quarter: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -72,11 +73,26 @@ class RemoteService : Service() {
                 }
             }
         }
+        if (quarter?.isActive != true) {
+            quarter = RemoteLink.scope.launch {
+                var lastSlot = -1
+                while (isActive) {
+                    val c = java.util.Calendar.getInstance()
+                    val min = c.get(java.util.Calendar.MINUTE)
+                    val slot = c.get(java.util.Calendar.DAY_OF_YEAR) * 100 + c.get(java.util.Calendar.HOUR_OF_DAY) * 4 + min / 15
+                    if (min % 15 == 0 && slot != lastSlot) {
+                        lastSlot = slot
+                        if (RemoteLink.prefs.quietQuarter && RemoteLink.prefs.isQuietNow()) RemoteLink.actions.announceQuarter()
+                    }
+                    delay(20_000)
+                }
+            }
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
-        loop?.cancel()
+        loop?.cancel(); quarter?.cancel()
         super.onDestroy()
     }
 }

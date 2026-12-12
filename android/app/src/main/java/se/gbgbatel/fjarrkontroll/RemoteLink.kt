@@ -17,15 +17,29 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** Sparade inställningar i telefonen: vilken app varje knapp startar m.m. */
+/** {tid} = klockslaget nu, {till} = när fjärrkontrollen får användas igen. */
 val QUIET_PRESETS = listOf(
-    "Nu är det inte tillåtet att använda fjärrkontrollen.",
-    "Det är läggdags. Fjärrkontrollen är avstängd.",
-    "Nu är det tyst tid. Försök igen senare.",
-    "Fjärrkontrollen vilar just nu.",
-    "Inte nu. Fråga mamma eller pappa.",
-    "Det är skoltid. Fjärrkontrollen är avstängd.",
-    "Nu är det dags att göra något annat.",
+    "Klockan är {tid}. Fjärrkontrollen är avstängd just nu och fungerar igen klockan {till}.",
+    "Det är läggdags. Klockan är {tid}. Fjärrkontrollen vilar tills klockan {till}.",
+    "Nu är det tyst tid. Klockan är {tid}. Du får använda fjärrkontrollen igen klockan {till}.",
+    "Inte nu. Klockan är {tid}, och fjärrkontrollen är avstängd till klockan {till}. Fråga mamma eller pappa om det är viktigt.",
+    "Det är skoltid. Klockan är {tid}. Fjärrkontrollen kan användas igen klockan {till}.",
+    "Nu är det dags att göra något annat. Klockan är {tid}. Fjärrkontrollen är på igen klockan {till}.",
 )
+
+/** Klockslag på svenska för uppläsning: hel, kvart över, halv, kvart i. */
+fun spokenTime(min: Int): String {
+    val h = (min / 60) % 24; val m = min % 60
+    val h12 = if (h % 12 == 0) 12 else h % 12
+    val next = if ((h + 1) % 12 == 0) 12 else (h + 1) % 12
+    return when (m) {
+        0 -> "$h12"
+        15 -> "kvart över $h12"
+        30 -> "halv $next"
+        45 -> "kvart i $next"
+        else -> "%d %02d".format(h, m)
+    }
+}
 
 class AppPrefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("fjarrkontroll", Context.MODE_PRIVATE)
@@ -92,8 +106,17 @@ class AppPrefs(ctx: Context) {
         set(v) = p.edit().putString("quiet_text", v).apply()
     /** Texten som sägs i läge 0 och 1. */
     val quietMsg: String
-        get() = if (quietMode == 1 && quietText.isNotBlank()) quietText
-                else QUIET_PRESETS[quietPreset.coerceIn(0, QUIET_PRESETS.size - 1)]
+        get() {
+            val t = if (quietMode == 1 && quietText.isNotBlank()) quietText
+                    else QUIET_PRESETS[quietPreset.coerceIn(0, QUIET_PRESETS.size - 1)]
+            val c = java.util.Calendar.getInstance()
+            val now = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+            return t.replace("{tid}", spokenTime(now)).replace("{till}", spokenTime(quietTo))
+        }
+    /** Säg klockslaget var 15:e minut under förbjuden tid. */
+    var quietQuarter: Boolean
+        get() = p.getBoolean("quiet_quarter", false)
+        set(v) = p.edit().putBoolean("quiet_quarter", v).apply()
     var quietMsgOld: String
         get() = p.getString("quiet_msg", null) ?: "Nu är det inte tillåtet att använda fjärrkontrollen."
         set(v) = p.edit().putString("quiet_msg", v).apply()

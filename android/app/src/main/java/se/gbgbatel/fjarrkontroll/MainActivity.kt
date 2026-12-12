@@ -843,6 +843,8 @@ fun QuietCard(prefs: AppPrefs) {
                             contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).heightIn(min = 44.dp)) { Text(n) })
                     }
                 }
+                var quarter by remember { mutableStateOf(prefs.quietQuarter) }
+                SwitchRow("Säg klockan var 15:e minut under tiden", quarter) { quarter = it; prefs.quietQuarter = it }
                 SwitchRow("Säg något när någon trycker", speak) { speak = it; prefs.quietSpeak = it }
                 if (speak) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -862,6 +864,11 @@ fun QuietCard(prefs: AppPrefs) {
                                 Text(s, fontSize = 15.sp)
                             }
                         }
+                        1 -> Text("Skriv {tid} där klockslaget ska sägas och {till} där sluttiden ska sägas.", fontSize = 13.sp)
+                        else -> {}
+                    }
+                    when (mode) {
+                        0 -> {}
                         1 -> OutlinedTextField(value = text, onValueChange = { text = it; prefs.quietText = it },
                             label = { Text("Text som sägs") }, modifier = Modifier.fillMaxWidth())
                         else -> {

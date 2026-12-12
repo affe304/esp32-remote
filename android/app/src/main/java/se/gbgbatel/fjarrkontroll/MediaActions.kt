@@ -85,6 +85,15 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
 
     private var lastQuietSpeak = 0L
 
+    /** Säger klockslaget och hur länge fjärren är avstängd (varje kvart under förbjuden tid). */
+    fun announceQuarter() {
+        if (!ttsReady) return
+        val c = java.util.Calendar.getInstance()
+        val now = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+        tts.speak("Klockan är ${spokenTime(now)}. Fjärrkontrollen är avstängd till klockan ${spokenTime(prefs.quietTo)}.",
+            TextToSpeech.QUEUE_ADD, null, "fkqq")
+    }
+
     suspend fun handle(evt: String) {
         if (!evt.startsWith("BAT ") && prefs.isQuietNow()) {
             DebugLog.log("Förbjuden tid: $evt ignoreras")
