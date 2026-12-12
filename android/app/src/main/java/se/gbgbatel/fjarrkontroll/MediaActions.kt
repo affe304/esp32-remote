@@ -90,7 +90,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (!ttsReady) return
         val c = java.util.Calendar.getInstance()
         val now = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
-        tts.speak("Klockan är ${spokenTime(now)}. Fjärrkontrollen är avstängd till klockan ${spokenTime(prefs.quietTo)}.",
+        tts.speak("Klockan är ${spokenTime(((now + 7) / 15 * 15) % 1440)}. Fjärrkontrollen är avstängd till klockan ${spokenTime(prefs.quietTo)}.",
             TextToSpeech.QUEUE_ADD, null, "fkqq")
     }
 

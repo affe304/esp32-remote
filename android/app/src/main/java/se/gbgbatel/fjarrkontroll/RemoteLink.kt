@@ -111,7 +111,7 @@ class AppPrefs(ctx: Context) {
                     else QUIET_PRESETS[quietPreset.coerceIn(0, QUIET_PRESETS.size - 1)]
             val c = java.util.Calendar.getInstance()
             val now = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
-            return t.replace("{tid}", spokenTime(now)).replace("{till}", spokenTime(quietTo))
+            return t.replace("{tid}", spokenTime(((now + 7) / 15 * 15) % 1440)).replace("{till}", spokenTime(quietTo))
         }
     /** Säg klockslaget var 15:e minut under förbjuden tid. */
     var quietQuarter: Boolean
