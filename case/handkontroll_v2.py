@@ -34,7 +34,8 @@ LID_T = 4.0                               # tjockt lock = 4 mm styrning för kna
 TOP_Z = LID_Z + LID_T
 COLLAR_H, COLLAR_W = 0.0, 1.2           # inga kragar (de gav överhäng vid utskrift)
 CAP_TOP = TOP_Z + COLLAR_H + 3.0
-CLR = 0.15                               # radiellt spel hatt-hål
+POCKET = 4.0, 2.0                        # försänkning undertill i varje knapphatt: 4 x 4 mm, 2 mm djup (rum för switchens tapp)
+CLR = 0.35                               # radiellt spel hatt-hål
 
 # Kortets kontur i modellens koordinater (Y uppåt)
 BOARD = sscale(pcb.BOARD, 1, -1, origin=(0, 0)).simplify(0.03)
@@ -345,6 +346,8 @@ def make_cap(shape, size, flange, sym):
             sym_parts.append(cq.Workplane("XY").rect(2, 8).extrude(1.0).edges("|Z").fillet(0.6).translate((0, 0, top - 0.01)))
     for sp in sym_parts:
         cap = cap.union(sp)
+    pw, pd = POCKET
+    cap = cap.cut(cq.Workplane("XY").workplane(offset=-0.1).rect(pw, pw).extrude(pd + 0.1))
     return cap
 
 
