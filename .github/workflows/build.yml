@@ -62,6 +62,13 @@ jobs:
               0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 $BA 0x10000 $B/firmware.bin
           done
           echo "{\"version\": ${{ github.run_number }}}" > out/firmware.json
+          # Kopior med versionsnummer i namnet (appen använder fortfarande de namn som saknar nummer)
+          V=v${{ github.run_number }}
+          cp out/fjarrkontroll.apk out/fjarrkontroll-$V.apk
+          for typ in fnk0104s xiao; do
+            cp out/firmware-$typ.bin out/firmware-$typ-$V.bin
+            cp out/firmware-$typ-merged-0x0.bin out/firmware-$typ-$V-merged-0x0.bin
+          done
           ls -la out
 
       - name: Publicera release
