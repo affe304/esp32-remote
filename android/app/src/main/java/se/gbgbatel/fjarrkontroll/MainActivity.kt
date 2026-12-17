@@ -43,6 +43,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -171,6 +172,9 @@ fun App() {
     }
 
     var mediaMask by remember { mutableStateOf(0x1F) }
+    var vibOn by remember { mutableStateOf(true) }
+    var vibStr by remember { mutableStateOf(100f) }
+    var vibMs by remember { mutableStateOf(35f) }
 
     LaunchedEffect(Unit) { link.checkLatest() }
 
@@ -180,6 +184,9 @@ fun App() {
                 val txt = link.ble.read()
                 parseConfig(txt).forEachIndexed { i, b -> if (b != null && i < 5) buttons[i] = b }
                 txt.lines().firstOrNull { it.startsWith("M;") }?.substring(2)?.trim()?.toIntOrNull()?.let { mediaMask = it }
+                txt.lines().firstOrNull { it.startsWith("V;") }?.split(";")?.let { v ->
+                    if (v.size >= 4) { vibOn = v[1].trim() == "1"; v[2].trim().toFloatOrNull()?.let { vibStr = it }; v[3].trim().toFloatOrNull()?.let { vibMs = it } }
+                }
             } catch (e: Throwable) { link.report("Kunde inte läsa knapparna: ${e.message}", true) }
         }
     }
@@ -354,6 +361,25 @@ fun App() {
                             }
                         }
                     }
+                    if (!link.connected) Text("Anslut fjärrkontrollen för att ändra.", fontSize = 13.sp)
+                }
+            }
+        }
+
+        // ---- Vibrator (bara handfjärren) ----
+        if (link.fwInfo?.startsWith("xiao") == true) item {
+            fun sendVib() { val c = "VIB ${if (vibOn) 1 else 0} ${vibStr.toInt()} ${vibMs.toInt()}"
+                scope.launch { try { link.ble.write(c); link.report("Vibratorn sparad") } catch (e: Throwable) { link.report("Kunde inte spara: ${e.message}", true) } } }
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("Vibrator", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Kort vibration vid tryck, längre vid långt tryck och vid anslutning. Fjärren provvibrerar när du släpper reglaget.", fontSize = 14.sp)
+                    SwitchRow("Vibrera", vibOn, enabled = link.connected) { vibOn = it; sendVib() }
+                    Text("Styrka: ${vibStr.toInt()} %", fontSize = 14.sp)
+                    Slider(value = vibStr, onValueChange = { vibStr = it }, valueRange = 30f..100f, enabled = link.connected && vibOn, onValueChangeFinished = { sendVib() })
+                    Text("Längd vid tryck: ${vibMs.toInt()} ms (långt tryck ${(vibMs * 4).toInt()} ms)", fontSize = 14.sp)
+                    Slider(value = vibMs, onValueChange = { vibMs = it }, valueRange = 10f..150f, enabled = link.connected && vibOn, onValueChangeFinished = { sendVib() })
+                    OutlinedButton(onClick = { scope.launch { try { link.ble.write("VIBTEST") } catch (e: Throwable) { link.report("Kunde inte prova: ${e.message}", true) } } }, enabled = link.connected && vibOn) { Text("Prova kort och långt") }
                     if (!link.connected) Text("Anslut fjärrkontrollen för att ändra.", fontSize = 13.sp)
                 }
             }

@@ -155,9 +155,16 @@ const uint16_t USAGE_NEXT = 0x00B5, USAGE_PREV = 0x00B6;
 // =============================================================
 
 // ---------- Återkoppling ----------
+bool    vibOn  = true;   // vibrator av/på, ställs från appen
+uint8_t vibStr = 100;    // styrka i procent (30–100), PWM på transistorn
+uint8_t vibMs  = 35;     // längd på ett kort tryck i ms (10–150). Långt tryck blir 4 gånger så långt.
 void vibrate(uint16_t ms) {
 #if VIBRATE
-  digitalWrite(PIN_VIB, HIGH); delay(ms); digitalWrite(PIN_VIB, LOW);
+  if (!vibOn) return;
+  uint32_t len = (uint32_t)ms * vibMs / 35;
+  ledcWrite(PIN_VIB, (uint32_t)255 * vibStr / 100);
+  delay(len);
+  ledcWrite(PIN_VIB, 0);
 #endif
 }
 void beep(uint16_t freq, uint16_t ms) {
@@ -304,6 +311,7 @@ std::string serializeConfig() {
     if (i < 4) out += "\n";
   }
   out += "\nM;" + std::to_string(mediaMask);
+  out += "\nV;" + std::to_string(vibOn ? 1 : 0) + ";" + std::to_string(vibStr) + ";" + std::to_string(vibMs);
   return out;
 }
 
@@ -331,6 +339,9 @@ void loadConfig() {
   prefs.begin("remote", false);
   mediaMask = prefs.getUChar("media", 0x1F) & 0x1F;
   batScale = prefs.getFloat("batscale", 1.0f);
+  vibOn  = prefs.getUChar("vib", 1) != 0;
+  vibStr = constrain(prefs.getUChar("vibstr", 100), 30, 100);
+  vibMs  = constrain(prefs.getUChar("vibms", 35), 10, 150);
   String cfg = prefs.getString("cfg", "");
   int start = 0;
   for (int i = 0; i < 5 && start < (int)cfg.length(); i++) {
@@ -452,6 +463,18 @@ void processCommands() {
       mediaMask = (uint8_t)(cmd.substring(6).toInt() & 0x1F);
       prefs.putUChar("media", mediaMask);
       feedbackPress();
+    } else if (cmd.startsWith("VIB ")) {      // VIB <på 0/1> <styrka 30-100> <längd 10-150>
+      int a = cmd.indexOf(' '), b = cmd.indexOf(' ', a + 1), c = cmd.indexOf(' ', b + 1);
+      if (b > 0 && c > 0) {
+        vibOn  = cmd.substring(a + 1, b).toInt() != 0;
+        vibStr = constrain(cmd.substring(b + 1, c).toInt(), 30, 100);
+        vibMs  = constrain(cmd.substring(c + 1).toInt(), 10, 150);
+        prefs.putUChar("vib", vibOn ? 1 : 0); prefs.putUChar("vibstr", vibStr); prefs.putUChar("vibms", vibMs);
+        saveConfig();
+        vibrate(35); delay(250); vibrate(140);   // prova: kort och långt
+      }
+    } else if (cmd == "VIBTEST") {
+      vibrate(35); delay(250); vibrate(140);
     } else if (cmd == "BATFULL") {          // batteriet är fulladdat (4,20 V): kalibrera mätningen
       batScale = 1.0f;
       int raw = batteryMv();
@@ -481,7 +504,8 @@ void goToSleep(bool quiet = false) {
     rtc_gpio_pulldown_dis(g);
   }
   // Håll vibratorns transistor (Q1) avstängd under sömnen – annars svävar benet och motorn kan gå
-  digitalWrite(PIN_VIB, LOW);
+  ledcWrite(PIN_VIB, 0); ledcDetach(PIN_VIB);
+  pinMode(PIN_VIB, OUTPUT); digitalWrite(PIN_VIB, LOW);
   gpio_hold_en((gpio_num_t)PIN_VIB);
   gpio_deep_sleep_hold_en();
   esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
@@ -506,7 +530,8 @@ void setup() {
   Serial.begin(115200);
   gpio_hold_dis((gpio_num_t)PIN_VIB);          // släpp sömnlåset så vibratorn kan användas igen
   gpio_deep_sleep_hold_dis();
-  pinMode(PIN_VIB, OUTPUT); digitalWrite(PIN_VIB, LOW);
+  ledcAttach(PIN_VIB, 2000, 8); ledcWrite(PIN_VIB, 0);
+  loadConfig();                                // vibrationsinställningarna behövs redan vid väckning
   pinMode(PIN_BUZZ, OUTPUT);
   analogReadResolution(12);
 
@@ -551,7 +576,6 @@ void setup() {
   if (pendingWake >= 0) feedbackPress();
   wakeDecided = !(pendingWake >= 0 && hasLong(pendingWake));   // släpps före LONG_MS = kort, annars långt
 
-  loadConfig();
   bleSetup();
   wakeAt = lastActivity = millis();
 }
