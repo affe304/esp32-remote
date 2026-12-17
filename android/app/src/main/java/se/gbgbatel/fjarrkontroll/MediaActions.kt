@@ -14,6 +14,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -152,6 +153,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             ActionType.NOW_PLAYING -> nowPlaying()
             ActionType.TIME -> speakTime()
             ActionType.BATTERY -> speakBattery()
+            ActionType.PLANE -> RemoteLink.scope.launch { planeOverhead() }
             ActionType.SLEEP -> toggleSleep(a.param.toIntOrNull() ?: 30)
             ActionType.SEEK_FWD -> seek((a.param.toIntOrNull() ?: 30) * 1000L)
             ActionType.SEEK_BACK -> seek(-(a.param.toIntOrNull() ?: 30) * 1000L)
@@ -259,6 +261,100 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     /** Startar telefonens röstassistent. Provar flera sätt, eftersom telefoner skiljer sig åt. */
+    // ---------- Flygplan över oss (adsb.lol, öppna ADS-B-data) ----------
+    private val TYPES = mapOf(
+        "A319" to "Airbus A319", "A320" to "Airbus A320", "A321" to "Airbus A321", "A20N" to "Airbus A320neo", "A21N" to "Airbus A321neo",
+        "A332" to "Airbus A330-200", "A333" to "Airbus A330-300", "A359" to "Airbus A350-900", "A388" to "Airbus A380",
+        "B737" to "Boeing 737", "B738" to "Boeing 737-800", "B739" to "Boeing 737-900", "B38M" to "Boeing 737 MAX 8", "B744" to "Boeing 747-400",
+        "B752" to "Boeing 757-200", "B763" to "Boeing 767-300", "B772" to "Boeing 777-200", "B77W" to "Boeing 777-300ER", "B788" to "Boeing 787-8", "B789" to "Boeing 787-9",
+        "E190" to "Embraer 190", "E170" to "Embraer 170", "AT76" to "ATR 72", "AT75" to "ATR 72", "DH8D" to "Dash 8 Q400", "CRJ9" to "CRJ-900",
+        "C172" to "Cessna 172", "PC12" to "Pilatus PC-12", "H60" to "Black Hawk-helikopter",
+    )
+    private val AIRLINES = mapOf(
+        "SAS" to "SAS", "SK" to "SAS", "NOZ" to "Norwegian", "NSZ" to "Norwegian", "RYR" to "Ryanair", "EZY" to "easyJet", "DLH" to "Lufthansa", "KLM" to "KLM",
+        "BAW" to "British Airways", "FIN" to "Finnair", "AFR" to "Air France", "THY" to "Turkish Airlines", "UAE" to "Emirates", "QTR" to "Qatar Airways",
+        "WZZ" to "Wizz Air", "VLG" to "Vueling", "EIN" to "Aer Lingus", "SWR" to "Swiss", "AUA" to "Austrian", "LOT" to "LOT", "ICE" to "Icelandair",
+        "DAT" to "Danish Air Transport", "BCS" to "European Air Transport", "FDX" to "FedEx", "UPS" to "UPS", "CLX" to "Cargolux", "TFL" to "TUI fly", "TUI" to "TUI",
+    )
+
+    private fun compass(deg: Double): String {
+        val n = listOf("norrut", "nordost", "österut", "sydost", "söderut", "sydväst", "västerut", "nordväst")
+        return n[(((deg % 360) + 360) % 360 / 45 + 0.5).toInt() % 8]
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun myLocation(): Pair<Double, Double>? {
+        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+        val ok = ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val sp = ctx.getSharedPreferences("plane", Context.MODE_PRIVATE)
+        if (ok) {
+            var best: android.location.Location? = null
+            for (p in lm.getProviders(true)) {
+                val l = try { lm.getLastKnownLocation(p) } catch (_: Exception) { null } ?: continue
+                if (best == null || l.time > best.time) best = l
+            }
+            // Gammal plats? Försök hämta en ny (kan vara förbjudet när appen kör i bakgrunden).
+            if ((best == null || System.currentTimeMillis() - best.time > 10 * 60_000) && Build.VERSION.SDK_INT >= 30) {
+                val d = kotlinx.coroutines.CompletableDeferred<android.location.Location?>()
+                try {
+                    val prov = if (lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)) android.location.LocationManager.NETWORK_PROVIDER
+                        else android.location.LocationManager.GPS_PROVIDER
+                    lm.getCurrentLocation(prov, null, ctx.mainExecutor) { d.complete(it) }
+                    kotlinx.coroutines.withTimeoutOrNull(8_000) { d.await() }?.let { best = it }
+                } catch (_: Exception) {}
+            }
+            best?.let {
+                sp.edit().putFloat("lat", it.latitude.toFloat()).putFloat("lon", it.longitude.toFloat()).apply()
+                return it.latitude to it.longitude
+            }
+        }
+        if (sp.contains("lat")) return sp.getFloat("lat", 0f).toDouble() to sp.getFloat("lon", 0f).toDouble()
+        return null
+    }
+
+    /** Säger vilket flygplan som är närmast ovanför (eller i närheten). Plats från telefonen, flygdata från adsb.lol. */
+    suspend fun planeOverhead() {
+        fun say(t: String) { RemoteLink.report(t); if (ttsReady) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "fkplane") }
+        val loc = myLocation()
+        if (loc == null) { say("Jag vet inte var du är. Ge appen tillstånd att använda platsen."); return }
+        say("Letar efter flygplan")
+        val json = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val c = java.net.URL("https://api.adsb.lol/v2/point/${loc.first}/${loc.second}/25").openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 8000; c.readTimeout = 8000
+                c.setRequestProperty("User-Agent", "fjarrkontroll-app")
+                try { if (c.responseCode != 200) null else c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+            }
+        } catch (e: Exception) { null }
+        if (json == null) { say("Jag kunde inte hämta flygdata. Är telefonen på nätet?"); return }
+        val ac = try { org.json.JSONObject(json).optJSONArray("ac") } catch (_: Exception) { null }
+        var best: org.json.JSONObject? = null
+        var airborne = 0
+        if (ac != null) for (i in 0 until ac.length()) {
+            val o = ac.getJSONObject(i)
+            val alt = o.opt("alt_baro")
+            if (alt !is Number || alt.toDouble() < 300) continue        // på marken eller okänd höjd
+            airborne++
+            if (best == null || o.optDouble("dst", 999.0) < best.optDouble("dst", 999.0)) best = o
+        }
+        val b = best
+        if (b == null) { say("Inga flygplan hittades inom fem mil."); return }
+        val call = b.optString("flight").trim()
+        val pre = call.take(3)
+        val airline = AIRLINES[pre]
+        val who = if (call.isEmpty()) "Ett flygplan utan anropssignal" else if (airline != null) "$airline ${call.drop(3)}" else call
+        val t = b.optString("t")
+        val typ = TYPES[t] ?: t.takeIf { it.isNotEmpty() }?.let { "typ $it" }
+        val km = b.optDouble("dst", 0.0) * 1.852
+        val altM = ((b.optDouble("alt_baro", 0.0) * 0.3048) / 100).toInt() * 100
+        val kmtxt = if (km < 3) "rakt ovanför oss" else "${km.toInt()} kilometer bort"
+        val dir = if (b.has("track")) ", på väg ${compass(b.optDouble("track"))}" else ""
+        val msg = "Närmaste flygplan är $who" + (typ?.let { ", $it" } ?: "") + ", $kmtxt, på $altM meters höjd$dir." +
+            if (airborne > 1) " Totalt $airborne flygplan i närheten." else ""
+        say(msg)
+    }
+
     private var lastVoice = 0L
 
     private fun voice() {

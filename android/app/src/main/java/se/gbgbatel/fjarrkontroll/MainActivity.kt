@@ -418,10 +418,12 @@ fun App() {
             val slot = LONG_SLOTS[i - 5]
             longActs[i - 5] = a
             link.prefs.setLongAction(slot, a)
+            if (a?.type == ActionType.PLANE) permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             link.report("Långt tryck på ${longSlotName(slot)}: ${a?.describe(::appName) ?: "samma som kort tryck"}")
             return
         }
         if (a == null) return
+        if (a.type == ActionType.PLANE) permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         acts[i] = a
         link.prefs.setAction(i, a)
         buttons[i] = buttons[i].copy(label = a.suggestedLabel(::appName))

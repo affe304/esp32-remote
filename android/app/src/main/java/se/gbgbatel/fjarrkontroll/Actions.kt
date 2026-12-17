@@ -15,6 +15,7 @@ enum class ActionType(val title: String, val hint: String) {
     PREV("Föregående", "Föregående låt eller kapitel"),
     CALL("Ring en kontakt", "Ringer upp direkt"),
     VOICE("Röstassistent", "Startar ChatGPT:s röstläge så att man kan prata fritt (annars Gemini/Google)"),
+    PLANE("Flygplan över oss", "Säger vilket plan som är närmast ovanför (öppna flygdata, kräver internet och plats)"),
     NONE("Ingenting", "Knappen gör inget"),
 }
 
@@ -64,6 +65,7 @@ data class ButtonAction(val type: ActionType, val param: String = "", val name: 
             ActionType.NOW_PLAYING -> "Vad spelas"
             ActionType.TIME -> "Klockan"
             ActionType.BATTERY -> "Batteri"
+            ActionType.PLANE -> "Flygplan"
             ActionType.PLAY_PAUSE -> "Play/paus"
             ActionType.NEXT -> "Nasta"
             ActionType.PREV -> "Foregaende"
