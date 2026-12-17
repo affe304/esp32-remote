@@ -138,6 +138,10 @@ class AppPrefs(ctx: Context) {
         }
     }
 
+    /** Per knapp (B1–B5): får just den knappen tända skärmen och låsa upp? */
+    fun wake(slot: String): Boolean = p.getBoolean("wake_$slot", false)
+    fun setWake(slot: String, v: Boolean) = p.edit().putBoolean("wake_$slot", v).apply()
+
     /** Får appen tända skärmen och låsa upp telefonen (utan PIN) när en knapp trycks? */
     var wakeScreen: Boolean
         get() = p.getBoolean("wake_screen", false)

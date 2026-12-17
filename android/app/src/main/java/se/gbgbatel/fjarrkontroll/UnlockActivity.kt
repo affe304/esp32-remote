@@ -28,12 +28,12 @@ class UnlockActivity : Activity() {
         }
 
         /** true = skärmen är på och olåst, så appar kan öppnas. */
-        suspend fun unlock(ctx: Context): Boolean {
+        suspend fun unlock(ctx: Context, force: Boolean = false): Boolean {
             val km = ctx.getSystemService(KeyguardManager::class.java)
             val pm = ctx.getSystemService(PowerManager::class.java)
             if (!km.isKeyguardLocked && pm.isInteractive) return true
             // Val i appen: tänd aldrig skärmen och lås aldrig upp. Då spelar appen i bakgrunden i stället.
-            if (!AppPrefs(ctx).wakeScreen) return false
+            if (!force && !AppPrefs(ctx).wakeScreen) return false
             if (km.isDeviceLocked) return false
             val d = CompletableDeferred<Boolean>()
             pending = d

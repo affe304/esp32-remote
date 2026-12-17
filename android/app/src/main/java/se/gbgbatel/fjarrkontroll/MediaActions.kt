@@ -132,8 +132,12 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     private var sleepJob: Job? = null
 
     /** Snabbvalsknapp: utför den funktion som valts för knappen. */
+    /** Den knapp som just trycktes får tända skärmen och låsa upp (valet per knapp i appen). */
+    @Volatile private var wakeNow = false
+
     suspend fun selectButton(i: Int) {
         if (i !in 0..4) return
+        wakeNow = prefs.wake("B${i + 1}")
         runAction(prefs.action(i), "Knapp ${i + 1}")
     }
 
@@ -141,6 +145,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     suspend fun longPress(slot: String) {
         if (slot !in LONG_SLOTS) return
         val a = prefs.longAction(slot)
+        wakeNow = prefs.wake(slot)
         DebugLog.log("Långt tryck $slot: ${a?.type ?: "samma som kort"}")
         if (a == null) handle(slot) else runAction(a, "Långt tryck på ${longSlotName(slot)}")
     }
@@ -408,8 +413,9 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             "Gemini" to (ctx.packageManager.getLaunchIntentForPackage("com.google.android.apps.bard") ?: Intent()),
         )
         controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
+        val wake = wakeNow
         RemoteLink.scope.launch {
-            val open = UnlockActivity.unlock(ctx)
+            val open = UnlockActivity.unlock(ctx, wake)
             if (chatGptVoice(open)) return@launch
             if (open && geminiLive()) return@launch
             startVoice(tries)
@@ -514,7 +520,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
 
         DebugLog.log("Öppna: namn=$name paket=$pkg länk=${intent?.data} spelaUri=$playUri")
         // Låst telefon: tänd och lås upp om det går utan PIN, annars spela i bakgrunden utan att öppna appen.
-        val canOpen = UnlockActivity.unlock(ctx)
+        val canOpen = UnlockActivity.unlock(ctx, wakeNow)
         DebugLog.log("Upplåst=$canOpen")
         if (!canOpen) {
             if (pkg == null) { speak("Lås upp telefonen för att öppna länken"); return }

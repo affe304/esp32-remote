@@ -258,7 +258,7 @@ fun App() {
                     }
                     SwitchRow("Läs upp app och titel", speech) { speech = it; link.prefs.speech = it }
                     var wakeScreen by remember { mutableStateOf(link.prefs.wakeScreen) }
-                    SwitchRow("Tänd skärmen och lås upp när en knapp trycks", wakeScreen) { wakeScreen = it; link.prefs.wakeScreen = it }
+                    SwitchRow("Tänd skärmen för alla knappar", wakeScreen) { wakeScreen = it; link.prefs.wakeScreen = it }
                     Text(if (wakeScreen) "Appar kan öppnas även om telefonen är låst med svep eller Smart Lock."
                         else "Skärmen tänds aldrig. Är telefonen låst spelar appen i bakgrunden utan att öppnas.", fontSize = 13.sp)
                 }
@@ -398,6 +398,8 @@ fun App() {
                 onPickLong = { typePickerFor = 5 + i },
                 onTest = { scope.launch { link.actions.selectButton(i) } },
                 onTestLong = { scope.launch { link.actions.longPress("B${i + 1}") } },
+                wakeInit = link.prefs.wake("B${i + 1}"),
+                onWake = { link.prefs.setWake("B${i + 1}", it) },
                 hasScreen = link.fwInfo?.startsWith("xiao") != true,
                 onSave = { saveButton(i) }
             )
@@ -586,6 +588,8 @@ fun ButtonCard(
     onPickLong: () -> Unit,
     onTest: () -> Unit,
     onTestLong: () -> Unit,
+    wakeInit: Boolean,
+    onWake: (Boolean) -> Unit,
     hasScreen: Boolean,
     onSave: () -> Unit,
 ) {
@@ -617,6 +621,11 @@ fun ButtonCard(
                 Text("Långt tryck: $longText", modifier = Modifier.weight(1f))
                 Text("▾")
             }
+
+            var wake by remember { mutableStateOf(wakeInit) }
+            SwitchRow("Tänd skärmen och lås upp", wake) { wake = it; onWake(it) }
+            Text(if (wake) "Gäller kort och långt tryck. Fungerar med svep-lås eller Smart Lock, inte med PIN."
+                else "Skärmen tänds inte. Är telefonen låst spelar appen i bakgrunden.", fontSize = 13.sp)
 
             if (hasScreen) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PALETTE.forEach { c ->
