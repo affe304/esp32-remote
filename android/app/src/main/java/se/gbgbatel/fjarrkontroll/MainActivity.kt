@@ -240,6 +240,15 @@ fun App() {
                         serviceOn = it
                         if (it) link.startService(ctx) else link.stopService(ctx)
                     }
+                    if (link.fwInfo?.startsWith("xiao") == true) {
+                        Text("Batterimätning: visar den för lågt när batteriet är fullt? Ladda tills laddlampan på XIAO:n slocknar och tryck sedan på Kalibrera.", fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { scope.launch { try { link.ble.write("BATFULL"); link.report("Batteriet kalibrerat som fullt (4,20 V)") } catch (e: Throwable) { link.report("Kunde inte kalibrera: ${e.message}", true) } } },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Kalibrera fullt") }
+                            TextButton(onClick = { scope.launch { try { link.ble.write("BATRESET"); link.report("Batterikalibreringen återställd") } catch (e: Throwable) {} } },
+                                modifier = Modifier.heightIn(min = 48.dp)) { Text("Återställ") }
+                        }
+                    }
                     SwitchRow("Läs upp app och titel", speech) { speech = it; link.prefs.speech = it }
                     var wakeScreen by remember { mutableStateOf(link.prefs.wakeScreen) }
                     SwitchRow("Tänd skärmen och lås upp när en knapp trycks", wakeScreen) { wakeScreen = it; link.prefs.wakeScreen = it }

@@ -171,14 +171,23 @@ void feedbackConnected() { beep(1800, 60); vibrate(80); delay(80); beep(2400, 60
 void feedbackLowBatt()   { beep(900, 150); delay(100); beep(700, 250); }
 
 // ---------- Batteri ----------
+float batScale = 1.0f;       // kalibrering: sparas i flash, sätts med "BATFULL" från appen när batteriet är fulladdat
 int batteryMv() {
-  uint32_t mv = 0;
-  for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(PIN_BATT);
-  return (int)(mv / 8 * 2);              // spänningsdelare 1:2
+  // Delaren (2 x 220k) har hög impedans: första avläsningen efter vila blir för låg. Släng den och ta medianen.
+  analogReadMilliVolts(PIN_BATT);
+  int v[15];
+  for (int i = 0; i < 15; i++) { v[i] = analogReadMilliVolts(PIN_BATT); delayMicroseconds(200); }
+  for (int i = 1; i < 15; i++) { int x = v[i], k = i - 1; while (k >= 0 && v[k] > x) { v[k + 1] = v[k]; k--; } v[k + 1] = x; }
+  return (int)(v[7] * 2 * batScale);     // spänningsdelare 1:2
 }
+// LiPo-kurva (mV -> %), ungefärlig urladdning vid låg last
 int batteryPercent() {
-  int pct = (batteryMv() - 3300) * 100 / (4150 - 3300);
-  return constrain(pct, 0, 100);
+  static const int mv[]  = {3300, 3500, 3600, 3700, 3800, 3900, 4000, 4100, 4200};
+  static const int pct[] = {0,    5,    10,   20,   40,   60,   78,   92,   100};
+  int m = batteryMv();
+  if (m <= mv[0]) return 0;
+  for (int i = 1; i < 9; i++) if (m <= mv[i]) return pct[i - 1] + (pct[i] - pct[i - 1]) * (m - mv[i - 1]) / (mv[i] - mv[i - 1]);
+  return 100;
 }
 
 // Laddning kan inte läsas direkt från laddkretsen. När USB ansluts hoppar batterispänningen upp
@@ -321,6 +330,7 @@ void loadConfig() {
   memcpy(quickButtons, defaultButtons, sizeof(quickButtons));
   prefs.begin("remote", false);
   mediaMask = prefs.getUChar("media", 0x1F) & 0x1F;
+  batScale = prefs.getFloat("batscale", 1.0f);
   String cfg = prefs.getString("cfg", "");
   int start = 0;
   for (int i = 0; i < 5 && start < (int)cfg.length(); i++) {
@@ -441,6 +451,14 @@ void processCommands() {
     } else if (cmd.startsWith("MEDIA ")) {
       mediaMask = (uint8_t)(cmd.substring(6).toInt() & 0x1F);
       prefs.putUChar("media", mediaMask);
+      feedbackPress();
+    } else if (cmd == "BATFULL") {          // batteriet är fulladdat (4,20 V): kalibrera mätningen
+      batScale = 1.0f;
+      int raw = batteryMv();
+      if (raw > 2500) { batScale = 4200.0f / raw; prefs.putFloat("batscale", batScale); }
+      feedbackPress();
+    } else if (cmd == "BATRESET") {
+      batScale = 1.0f; prefs.putFloat("batscale", 1.0f);
       feedbackPress();
     } else if (cmd == "RESET") {
       { std::lock_guard<std::mutex> lock(cfgMutex); memcpy(quickButtons, defaultButtons, sizeof(quickButtons)); }
