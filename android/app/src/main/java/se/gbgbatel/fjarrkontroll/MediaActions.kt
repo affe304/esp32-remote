@@ -397,11 +397,26 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     private var lastVoice = 0L
+    /** Appen vars röstläge vi startat senast, så att nästa tryck på knappen stänger det. */
+    @Volatile private var voicePkg: String? = null
+    @Volatile private var voiceAt = 0L
 
     private fun voice() {
         val now = System.currentTimeMillis()
         if (now - lastVoice < 4000) { DebugLog.log("Röstknappen: ignorerar upprepat tryck"); return }
         lastVoice = now
+        voicePkg?.let { vp ->
+            voicePkg = null
+            val active = if (PlayClicker.isEnabled(ctx)) PlayClicker.activePkg() == vp else now - voiceAt < 5 * 60_000
+            DebugLog.log("Röstknappen igen: $vp aktiv=$active")
+            if (active) {
+                RemoteLink.scope.launch {
+                    if (PlayClicker.closeVoice(vp)) RemoteLink.report("Röstläget stängt")
+                    else RemoteLink.report("Slå på tillgänglighetstjänsten så kan appen stänga röstläget", true)
+                }
+                return
+            }
+        }
         val google = "com.google.android.googlequicksearchbox"
         val tries = listOf(
             // Som "Hey Google": assistenten startar direkt i lyssnande läge
@@ -448,6 +463,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                 RemoteLink.report("Slå på tillgänglighetstjänsten så kan appen trycka på ChatGPT:s röstknapp", true)
             }
             RemoteLink.report("ChatGPT startad")
+            voicePkg = gpt; voiceAt = System.currentTimeMillis()
             return true
         }
         if (!unlocked || !PlayClicker.isEnabled(ctx)) return false
@@ -458,10 +474,11 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         for (n in 0 until 20) {
             delay(400)
             PlayClicker.poke()
-            if (PlayClicker.clicked) { RemoteLink.report("ChatGPT röstläge startat – prata på"); return true }
+            if (PlayClicker.clicked) { RemoteLink.report("ChatGPT röstläge startat – prata på"); voicePkg = gpt; voiceAt = System.currentTimeMillis(); return true }
         }
         PlayClicker.disarm()
         RemoteLink.report("Hittade inte röstknappen i ChatGPT", true)
+        voicePkg = gpt; voiceAt = System.currentTimeMillis()
         return true   // ChatGPT är i alla fall öppet
     }
 
@@ -481,6 +498,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             PlayClicker.poke()
             if (PlayClicker.clicked) {
                 RemoteLink.report("Gemini Live startad – prata på")
+                voicePkg = gemini; voiceAt = System.currentTimeMillis()
                 return true
             }
         }

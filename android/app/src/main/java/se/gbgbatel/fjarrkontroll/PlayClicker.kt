@@ -46,6 +46,39 @@ class PlayClicker : AccessibilityService() {
             instance?.tryClick()
         }
         private var dumped = false
+
+        /** Stänger röstläget i [pkg]: trycker på Avsluta/Stäng om den syns, annars Tillbaka (och Hem som sista utväg). */
+        suspend fun closeVoice(pkg: String): Boolean {
+            val i = instance ?: return false
+            if (i.clickStop(pkg)) { DebugLog.log("Stängde röstläget i $pkg via knapp"); return true }
+            for (n in 0 until 3) {
+                if (activePkg() != pkg) return true
+                i.performGlobalAction(GLOBAL_ACTION_BACK)
+                kotlinx.coroutines.delay(600)
+            }
+            if (activePkg() == pkg) i.performGlobalAction(GLOBAL_ACTION_HOME)
+            DebugLog.log("Stängde röstläget i $pkg via Tillbaka/Hem")
+            return true
+        }
+    }
+
+    private val stopRe = Regex("""(^|\s)(avsluta|stäng|end|close|stop|stopp)(\s|$)""")
+    fun clickStop(pkg: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != pkg) return false
+        val q = ArrayDeque<AccessibilityNodeInfo>(); q.add(root)
+        var k = 0
+        while (q.isNotEmpty() && k < 3000) {
+            val n = q.removeFirst(); k++
+            val l = label(n)
+            if (l.isNotEmpty() && l.length <= 30 && n.isVisibleToUser && stopRe.containsMatchIn(l)) {
+                var t: AccessibilityNodeInfo? = n
+                while (t != null && !t.isClickable) t = t.parent
+                if (t != null && t.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return false
     }
 
     private val exact = setOf(
@@ -65,7 +98,8 @@ class PlayClicker : AccessibilityService() {
     }
 
     private val liveRe = Regex("""(^|\s)live($|\s)""")
-    private fun isLive(l: String) = l.length <= 40 && liveRe.containsMatchIn(l) && !l.contains("avsluta") && !l.contains("end")
+    private fun isLive(l: String) = l.length <= 40 && !l.contains("avsluta") && !l.contains("end ") && !l.contains("skriv") && !l.contains("dikter") && !l.contains("typ") &&
+        (liveRe.containsMatchIn(l) || l.contains("gemini live") || l.contains("prata") || l.startsWith("talk") || l.contains("röstsamtal") || l.contains("voice chat"))
     private fun stopWord(l: String) = listOf("avsluta", "stäng", "stopp", "end ", "stop", "close", "exit").any { l.contains(it) }
     private fun isVoice(l: String) = l.length <= 40 && !stopWord(l) && (l.contains("röstläge") || l.contains("voice mode") ||
         l.contains("starta röst") || l.contains("start voice") || l == "röst" || l == "voice" || l.contains("röstchatt"))
@@ -107,13 +141,13 @@ class PlayClicker : AccessibilityService() {
             while (q2.isNotEmpty() && k < 3000) {
                 val n = q2.removeFirst(); k++
                 val l = label(n)
-                if (l.isNotEmpty() && n.isVisibleToUser && (n.isClickable || n.parent?.isClickable == true)) {
+                if (l.isNotEmpty() && n.isVisibleToUser) {
                     val r = Rect().also { n.getBoundsInScreen(it) }
                     seenLabels.add("\"$l\"@${r.centerY()}")
                 }
                 for (i in 0 until n.childCount) n.getChild(i)?.let { q2.add(it) }
             }
-            DebugLog.log("Klickaren hittade ingen knapp i $p. Klickbara texter: " + seenLabels.take(45).joinToString(", "))
+            DebugLog.log("Klickaren hittade ingen knapp i $p. Klickbara texter: " + seenLabels.take(70).joinToString(", "))
         }
         var target = best ?: return
         while (!target.isClickable) target = target.parent ?: return

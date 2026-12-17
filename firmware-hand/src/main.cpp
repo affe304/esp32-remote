@@ -573,8 +573,12 @@ void setup() {
     pendingWake = -1;
     vibrate(120); beep(1800, 60); delay(60); beep(2400, 60);
   }
+  // Väckningstrycket ska bara väcka, inte utföra knappens funktion: ignorera knappen tills den släpps
   if (pendingWake >= 0) feedbackPress();
-  wakeDecided = !(pendingWake >= 0 && hasLong(pendingWake));   // släpps före LONG_MS = kort, annars långt
+  for (int i = 0; i < NUM_BTN; i++)
+    if (i == pendingWake || isDown(i)) { pressed[i] = true; ignorePress[i] = longDone[i] = true; }
+  pendingWake = -1;
+  wakeDecided = true;
 
   bleSetup();
   wakeAt = lastActivity = millis();
@@ -642,7 +646,7 @@ void loop() {
       lastActivity = now;
       if (i == pendingWake && !wakeDecided) wakeDecided = true;   // väckningstrycket var kort
       else if (shortPress) doPress(i);
-    } else if (down && pressed[i] && !hasLong(i)) {
+    } else if (down && pressed[i] && !hasLong(i) && !ignorePress[i]) {
       // håll inne volym = upprepa
       if (now - pressedAt[i] > 500 && now - lastRepeat[i] > 180) {
         lastRepeat[i] = now;
