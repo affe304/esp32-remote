@@ -362,6 +362,8 @@ fun App() {
                 onPickAction = { typePickerFor = i },
                 onPickLong = { typePickerFor = 5 + i },
                 onTest = { scope.launch { link.actions.selectButton(i) } },
+                onTestLong = { scope.launch { link.actions.longPress("B${i + 1}") } },
+                hasScreen = link.fwInfo?.startsWith("xiao") != true,
                 onSave = { saveButton(i) }
             )
         }
@@ -372,13 +374,16 @@ fun App() {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Långt tryck på play, nästa och föregående", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(
-                        "Håll inne knappen i 0,6 s. Handkontrollen vibrerar en längre stund, på skärmfjärren får knappen en vit ram. " +
+                        "Håll inne knappen i 0,6 s. Handkontrollen vibrerar en längre stund" + (if (link.fwInfo?.startsWith("xiao") == true) ". " else ", på skärmfjärren får knappen en vit ram. ") +
                             "Gäller även knapp 1–5 ovan. Volymknapparna har inget långt tryck.",
                         fontSize = 14.sp
                     )
                     listOf("PLAY", "NEXT", "PREV").forEach { slot ->
                         val k = LONG_SLOTS.indexOf(slot)
-                        Text(longSlotName(slot).replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(longSlotName(slot).replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { scope.launch { link.actions.longPress(slot) } }) { Text("Testa långt") }
+                        }
                         OutlinedButton(onClick = { typePickerFor = 5 + k }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
                             Text(longText(k), modifier = Modifier.weight(1f))
                             Text("▾")
@@ -543,6 +548,8 @@ fun ButtonCard(
     onPickAction: () -> Unit,
     onPickLong: () -> Unit,
     onTest: () -> Unit,
+    onTestLong: () -> Unit,
+    hasScreen: Boolean,
     onSave: () -> Unit,
 ) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -552,16 +559,16 @@ fun ButtonCard(
                     Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(rgb(b.color)),
                     contentAlignment = Alignment.Center
                 ) { Text("${index + 1}", color = Color.White, fontWeight = FontWeight.ExtraBold) }
-                OutlinedTextField(
+                if (hasScreen) OutlinedTextField(
                     value = b.label,
                     onValueChange = { onChange(b.copy(label = cleanLabel(it))) },
                     label = { Text("Namn på skärmen") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
-                )
+                ) else Text("Knapp ${index + 1}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
 
-            SwitchRow("Visa på skärmen", !b.hidden) { show ->
+            if (hasScreen) SwitchRow("Visa på skärmen", !b.hidden) { show ->
                 onChange(b.copy(mod = if (show) b.mod and MOD_HIDDEN.inv() else b.mod or MOD_HIDDEN))
             }
 
@@ -574,7 +581,7 @@ fun ButtonCard(
                 Text("▾")
             }
 
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hasScreen) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PALETTE.forEach { c ->
                     val selected = (c and 0xFFFFFF) == (b.color and 0xFFFFFF)
                     Box(
@@ -587,7 +594,8 @@ fun ButtonCard(
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = onTest, enabled = hasAction, modifier = Modifier.weight(1f).height(46.dp)) { Text("Testa") }
-                Button(onClick = onSave, enabled = connected, modifier = Modifier.weight(1f).height(46.dp)) { Text("Spara") }
+                OutlinedButton(onClick = onTestLong, modifier = Modifier.weight(1f).height(46.dp)) { Text("Testa långt") }
+                if (hasScreen) Button(onClick = onSave, enabled = connected, modifier = Modifier.weight(1f).height(46.dp)) { Text("Spara") }
             }
         }
     }
