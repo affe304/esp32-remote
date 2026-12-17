@@ -153,7 +153,9 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     suspend fun runAction(a: ButtonAction, who: String) {
         when (a.type) {
             ActionType.APP ->
-                if (a.param.isBlank()) speak("$who har ingen app vald") else openAndPlay(a.param, null, appName(a.param))
+                if (a.param == "com.google.android.apps.bard") voice("gemini")        // Gemini-knapp: starta direkt i pratläge
+                else if (a.param == "com.openai.chatgpt") voice("chatgpt")            // ChatGPT-knapp: röstläge, andra trycket stänger
+                else if (a.param.isBlank()) speak("$who har ingen app vald") else openAndPlay(a.param, null, appName(a.param))
             ActionType.LINK -> openLink(a)
             ActionType.NOW_PLAYING -> nowPlaying()
             ActionType.TIME -> speakTime()
@@ -401,7 +403,8 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     @Volatile private var voicePkg: String? = null
     @Volatile private var voiceAt = 0L
 
-    private fun voice() {
+    /** [prefer]: "gemini" eller "chatgpt" när knappen är inställd på just den appen, annars null (assistentknappen). */
+    private fun voice(prefer: String? = null) {
         val now = System.currentTimeMillis()
         if (now - lastVoice < 4000) { DebugLog.log("Röstknappen: ignorerar upprepat tryck"); return }
         lastVoice = now
@@ -431,8 +434,9 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         val wake = wakeNow
         RemoteLink.scope.launch {
             val open = UnlockActivity.unlock(ctx, wake)
-            if (chatGptVoice(open)) return@launch
-            if (open && geminiLive()) return@launch
+            DebugLog.log("Röstknapp: prefer=${prefer ?: "assistent"} upplåst=$open")
+            if (prefer != "gemini" && chatGptVoice(open)) return@launch
+            if (prefer != "chatgpt" && open && geminiLive()) return@launch
             startVoice(tries)
         }
     }
