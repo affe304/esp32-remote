@@ -750,7 +750,8 @@ fun AppUpdateCard() {
             if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
         } catch (_: Exception) { 0 }
     }
-    LaunchedEffect(Unit) { if (link.latestFw <= 0) link.checkLatest() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { link.checkLatest() }
     val newer = link.latestFw > mine
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -767,6 +768,7 @@ fun AppUpdateCard() {
             }
             if (newer) Button(onClick = open, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Ladda ner nya appen") }
             else OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text("Ladda ner appen från GitHub") }
+            TextButton(onClick = { scope.launch { link.checkLatest() } }) { Text("Sök efter ny version") }
             Text("Öppna filen när den laddats ner och välj Uppdatera.", fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
         }

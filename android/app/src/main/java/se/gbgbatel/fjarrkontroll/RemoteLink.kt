@@ -288,6 +288,9 @@ object RemoteLink {
     private suspend fun download(url: String): ByteArray = withContext(Dispatchers.IO) {
         val c = URL(url).openConnection() as HttpURLConnection
         c.instanceFollowRedirects = true
+        c.useCaches = false
+        c.setRequestProperty("Cache-Control", "no-cache")
+        c.setRequestProperty("Pragma", "no-cache")
         c.connectTimeout = 15_000
         c.readTimeout = 30_000
         try {
@@ -298,8 +301,13 @@ object RemoteLink {
 
     /** Hämtar vilken firmwareversion som är senast på GitHub. */
     suspend fun checkLatest() {
-        latestFw = runCatching {
-            Regex("\"version\"\\s*:\\s*(\\d+)").find(String(download(RELEASE + "firmware.json")))!!.groupValues[1].toInt()
+        // GitHubs API ger senaste släppet direkt; firmware.json (som kan ligga i cache) är reserv.
+        val viaApi = runCatching {
+            val j = String(download("https://api.github.com/repos/affe304/esp32-remote/releases/latest"))
+            Regex("\"tag_name\"\\s*:\\s*\"v(\\d+)\"").find(j)!!.groupValues[1].toInt()
+        }.getOrNull()
+        latestFw = viaApi ?: runCatching {
+            Regex("\"version\"\\s*:\\s*(\\d+)").find(String(download(RELEASE + "firmware.json?t=" + System.currentTimeMillis())))!!.groupValues[1].toInt()
         }.getOrDefault(-1)
     }
 
