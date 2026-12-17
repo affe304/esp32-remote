@@ -389,12 +389,27 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         } catch (e: Exception) { null } else null
         val km = b.optDouble("dst", 0.0) * 1.852
         val altM = ((b.optDouble("alt_baro", 0.0) * 0.3048) / 100).toInt() * 100
-        val kmtxt = if (km < 3) "rakt ovanför oss" else "${km.toInt()} kilometer bort"
-        val dir = if (b.has("track")) ", på väg ${compass(b.optDouble("track"))}" else ""
-        val msg = "Närmaste flygplan är $who" + (typ?.let { ", $it" } ?: "") + (kind?.let { ", $it" } ?: "") +
-            (route?.takeIf { it.first.isNotBlank() && it.second.isNotBlank() }?.let { ", från ${it.first} till ${it.second}" } ?: "") +
-            ", $kmtxt, på $altM meters höjd$dir." +
-            if (airborne > 1) " Totalt $airborne flygplan i närheten." else ""
+        val kmh = (b.optDouble("gs", 0.0) * 1.852 / 10).toInt() * 10
+        // Barnvänligt: korta meningar, jämförelser och något kul att veta
+        val nära = if (km < 3) "Det är alldeles ovanför oss just nu!" else "Det är ungefär ${km.toInt()} kilometer bort."
+        val höjd = if (altM >= 1000) "Det flyger ungefär ${altM / 1000} kilometer upp i luften" + (if (altM >= 9000) ", högre än det högsta berget i världen." else ".")
+                   else "Det flyger ungefär $altM meter upp i luften."
+        val fart = if (kmh >= 100) " Det susar fram i ungefär $kmh kilometer i timmen" + (if (kmh >= 600) ", mycket snabbare än en bil." else ".") else ""
+        val kul = when (kind) {
+            "passagerarflyg" -> " Där inne sitter kanske hundratals människor som är på resa. Kanske äter de lunch eller tittar på film."
+            "fraktflyg" -> " Det här planet har paket och saker i stället för passagerare."
+            "helikopter" -> " Den har en stor propeller på taket som snurrar runt och runt, så att den kan sväva i luften."
+            "militärt flyg" -> " Det är ett flygplan som flygvapnet flyger. Det brukar vara supersnabba plan."
+            "privat- eller småflyg" -> " Det är ett litet plan med plats för bara några få personer. Kanske en pilot som flyger för skojs skull."
+            else -> ""
+        }
+        val vad = (kind?.takeIf { it != "privat- eller småflyg" && it != "militärt flyg" }?.let { " Det är ett $it" } ?: " Det är ett flygplan") +
+            (typ?.let { " av sorten $it" } ?: "") + "."
+        val vem = if (airline != null) " Det tillhör $airline." else ""
+        val rutt = route?.takeIf { it.first.isNotBlank() && it.second.isNotBlank() }?.let { " Det flyger från ${it.first} till ${it.second}." } ?: ""
+        val håll = if (b.has("track")) " Det flyger ${compass(b.optDouble("track"))}." else ""
+        val fler = if (airborne > 1) " Det finns $airborne flygplan i luften här omkring. Kan du se något av dem?" else ""
+        val msg = "Titta, ett flygplan!$vad$vem $nära $höjd$fart$rutt$håll$kul$fler"
         say(msg)
     }
 

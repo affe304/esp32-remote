@@ -101,8 +101,9 @@ class PlayClicker : AccessibilityService() {
     private fun isLive(l: String) = l.length <= 40 && !l.contains("avsluta") && !l.contains("end ") && !l.contains("skriv") && !l.contains("dikter") && !l.contains("typ") &&
         (liveRe.containsMatchIn(l) || l.contains("gemini live") || l.contains("prata") || l.startsWith("talk") || l.contains("röstsamtal") || l.contains("voice chat"))
     private fun stopWord(l: String) = listOf("avsluta", "stäng", "stopp", "end ", "stop", "close", "exit").any { l.contains(it) }
-    private fun isVoice(l: String) = l.length <= 40 && !stopWord(l) && (l.contains("röstläge") || l.contains("voice mode") ||
-        l.contains("starta röst") || l.contains("start voice") || l == "röst" || l == "voice" || l.contains("röstchatt"))
+    private fun isVoice(l: String) = l.length <= 40 && !stopWord(l) &&
+        !l.contains("dikter") && !l.contains("dictat") && !l.contains("tal till text") && !l.contains("speech to text") && !l.contains("skriv") &&
+        (l.contains("röst") || l.contains("voice") || l.contains("prata") || l.contains("samtal") || l.startsWith("tala") || l.startsWith("talk") || l.startsWith("speak"))
     private fun isPlay(l: String) = l in exact || l.startsWith("spela ") || l.startsWith("play ") || l.startsWith("lyssna ")
 
     private fun label(n: AccessibilityNodeInfo): String =
