@@ -556,7 +556,7 @@ fun ButtonCard(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(rgb(b.color)),
+                    Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(if (hasScreen) rgb(b.color) else Color(HAND_COLORS.getOrElse(index) { 0xFF888888 }.toInt())),
                     contentAlignment = Alignment.Center
                 ) { Text("${index + 1}", color = Color.White, fontWeight = FontWeight.ExtraBold) }
                 if (hasScreen) OutlinedTextField(
@@ -565,7 +565,7 @@ fun ButtonCard(
                     label = { Text("Namn på skärmen") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
-                ) else Text("Knapp ${index + 1}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                ) else Text("Knapp ${index + 1} – ${HAND_COLOR_NAMES.getOrElse(index) { "" }}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
 
             if (hasScreen) SwitchRow("Visa på skärmen", !b.hidden) { show ->
@@ -906,3 +906,8 @@ fun QuietCard(prefs: AppPrefs) {
         }
     }
 }
+
+
+/** Färgerna på de utskrivna knapparna på handfjärren (knapp 1–5), så appen visar samma färg som knappen. */
+val HAND_COLORS = listOf(0xFFC0C0C0, 0xFF5B6CC8, 0xFFF2C230, 0xFFE03030, 0xFF1E1E1E)
+val HAND_COLOR_NAMES = listOf("grå", "blå", "gul", "röd", "svart")
