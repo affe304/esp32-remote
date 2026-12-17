@@ -241,6 +241,10 @@ fun App() {
                         if (it) link.startService(ctx) else link.stopService(ctx)
                     }
                     SwitchRow("Läs upp app och titel", speech) { speech = it; link.prefs.speech = it }
+                    var wakeScreen by remember { mutableStateOf(link.prefs.wakeScreen) }
+                    SwitchRow("Tänd skärmen och lås upp när en knapp trycks", wakeScreen) { wakeScreen = it; link.prefs.wakeScreen = it }
+                    Text(if (wakeScreen) "Appar kan öppnas även om telefonen är låst med svep eller Smart Lock."
+                        else "Skärmen tänds aldrig. Är telefonen låst spelar appen i bakgrunden utan att öppnas.", fontSize = 13.sp)
                 }
             }
         }

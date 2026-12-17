@@ -138,6 +138,11 @@ class AppPrefs(ctx: Context) {
         }
     }
 
+    /** Får appen tända skärmen och låsa upp telefonen (utan PIN) när en knapp trycks? */
+    var wakeScreen: Boolean
+        get() = p.getBoolean("wake_screen", false)
+        set(v) = p.edit().putBoolean("wake_screen", v).apply()
+
     var speech: Boolean
         get() = p.getBoolean("speech", true)
         set(v) = p.edit().putBoolean("speech", v).apply()
