@@ -213,12 +213,11 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     fun speakBattery() {
         val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val phone = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val phoneChg = if (bm.isCharging) "och laddas" else "och laddas inte"
         val remote = RemoteLink.battery
-        val msg = "Telefonen $phone procent." + when {
-            remote < 0 -> " Fjärrkontrollens batteri är inte känt ännu."
-            RemoteLink.charging -> " Fjärrkontrollen $remote procent och laddas."
-            else -> " Fjärrkontrollen $remote procent."
-        }
+        val remoteChg = if (RemoteLink.charging) "och laddas" else "och laddas inte"
+        val msg = "Telefonen $phone procent $phoneChg." +
+            if (remote < 0) " Fjärrkontrollens batteri är inte känt ännu." else " Fjärrkontrollen $remote procent $remoteChg."
         RemoteLink.report(msg)
         if (ttsReady) tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "fkbat")
     }
