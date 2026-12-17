@@ -430,8 +430,9 @@ void processCommands() {
 }
 
 // ---------- Sömn ----------
-void goToSleep() {
-  beep(1200, 40); delay(40); beep(800, 60);
+RTC_DATA_ATTR bool manualOff = false;   // avstängd med knapparna: väcks bara av ett långt tryck
+void goToSleep(bool quiet = false) {
+  if (!quiet) { beep(1200, 40); delay(40); beep(800, 60); }
   uint64_t mask = 0;
   for (int i = 0; i < 8; i++) {
     gpio_num_t g = (gpio_num_t)WAKE_PINS[i];
@@ -492,6 +493,22 @@ void setup() {
     pressed[i] = (pendingWake == i);   // trycket som väckte räknas som redan nedtryckt
     pressedAt[i] = lastRepeat[i] = millis();
     longDone[i] = ignorePress[i] = false;
+  }
+  // Avstängd med knapparna (B1+B5): kräver att knappen hålls inne 1,5 s, annars somnar den om direkt
+  if (manualOff && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) {
+    uint32_t t0 = millis();
+    bool held = true;
+    while (millis() - t0 < 1500) {
+      bool any = false;
+      for (int i = 0; i < NUM_BTN; i++) any |= isDown(i);
+      if (!any) { held = false; break; }
+      delay(20);
+    }
+    if (!held) goToSleep(true);
+    manualOff = false;
+    for (int i = 0; i < NUM_BTN; i++) if (isDown(i)) { pressed[i] = true; ignorePress[i] = longDone[i] = true; }
+    pendingWake = -1;
+    vibrate(120); beep(1800, 60); delay(60); beep(2400, 60);
   }
   if (pendingWake >= 0) feedbackPress();
   wakeDecided = !(pendingWake >= 0 && hasLong(pendingWake));   // släpps före LONG_MS = kort, annars långt
@@ -578,6 +595,28 @@ void loop() {
     }
   }
 
+
+  // Stäng av: håll B1 och B5 samtidigt i 1,5 s (inga extra knappar behövs)
+  static uint32_t chordAt = 0;
+  if (pressed[BTN1] && pressed[BTN5]) {
+    if (chordAt == 0) {
+      chordAt = now;
+      for (int k : {BTN1, BTN5}) { ignorePress[k] = true; longDone[k] = true; }   // inga knappfunktioner under kombinationen
+    }
+    lastActivity = now;
+    if (now - chordAt >= 1500) {
+      manualOff = true;
+      vibrate(200);
+      for (uint32_t t = millis(); millis() - t < 5000;) {      // vänta tills knapparna släppts, annars väcks den direkt
+        bool any = false;
+        for (int k = 0; k < NUM_BTN; k++) any |= isDown(k);
+        if (!any) break;
+        delay(20);
+      }
+      delay(100);
+      goToSleep();
+    }
+  } else chordAt = 0;
 
   // Sov när ingen knapp är nedtryckt och det har varit tyst länge
   bool anyDown = false;
