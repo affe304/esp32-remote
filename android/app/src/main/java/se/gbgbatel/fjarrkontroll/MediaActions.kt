@@ -338,26 +338,30 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         } catch (e: Exception) { null }
         if (json == null) { say("Jag kunde inte hämta flygdata. Är telefonen på nätet?"); return }
         val ac = try { org.json.JSONObject(json).optJSONArray("ac") } catch (_: Exception) { null }
-        var best: org.json.JSONObject? = null
-        var airborne = 0
+        val list = ArrayList<org.json.JSONObject>()
         if (ac != null) for (i in 0 until ac.length()) {
             val o = ac.getJSONObject(i)
             val alt = o.opt("alt_baro")
             if (alt !is Number || alt.toDouble() < 300) continue        // på marken eller okänd höjd
-            airborne++
-            if (best == null || o.optDouble("dst", 999.0) < best.optDouble("dst", 999.0)) best = o
+            list.add(o)
         }
-        val b = best
-        if (b == null) { say("Inga flygplan hittades inom fem mil."); return }
+        if (list.isEmpty()) { say("Inga flygplan hittades inom fem mil."); return }
+        list.sortBy { it.optDouble("dst", 999.0) }
+        val first = describePlane(list[0])
+        val second = list.getOrNull(1)?.let { describePlane(it) }
+        val fler = if (list.size > 2) " Det finns ${list.size} flygplan i närheten." else ""
+        say("Närmaste flygplan är $first" + (second?.let { " Nästa flygplan är $it" } ?: "") + fler)
+    }
+
+    /** En lugn, enkel beskrivning av ett flygplan: sort, bolag, typ, höjd, fart, varifrån och vart. */
+    private suspend fun describePlane(b: org.json.JSONObject): String {
         val call = b.optString("flight").trim()
         val pre = call.take(3)
         val airline = AIRLINES[pre]
-        val who = if (call.isEmpty()) "Ett flygplan utan anropssignal" else if (airline != null) "$airline ${call.drop(3)}" else call
         val t = b.optString("t")
         val typ = TYPES[t] ?: b.optString("desc").takeIf { it.isNotBlank() }?.lowercase()?.replaceFirstChar { it.uppercase() } ?: t.takeIf { it.isNotEmpty() }?.let { "typ $it" }
         val cat = b.optString("category")
         val flags = b.optInt("dbFlags", 0)
-        // Vad är det för sorts flyg? Går bara att utläsa ungefär ur flygdatan.
         val kind = when {
             flags and 1 != 0 -> "militärt flyg"
             cat == "A7" -> "helikopter"
@@ -383,11 +387,8 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                 } finally { c.disconnect() }
             }
         } catch (e: Exception) { DebugLog.log("Rutt för $call misslyckades: ${e.message}"); null } else null
-        val km = b.optDouble("dst", 0.0) * 1.852
         val altM = ((b.optDouble("alt_baro", 0.0) * 0.3048) / 100).toInt() * 100
         val kmh = (b.optDouble("gs", 0.0) * 1.852 / 10).toInt() * 10
-        // Lugn och tydlig berättelse med enkla ord
-        val kmtxt = if (km < 3) "rakt ovanför oss" else "${km.toInt()} kilometer bort"
         val höjd = if (altM >= 1000) "${altM / 1000} kilometers höjd" else "$altM meters höjd"
         val fart = if (kmh >= 100) ", i ungefär $kmh kilometer i timmen" else ""
         val vad = when (kind) {
@@ -402,9 +403,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         val sort = typ?.let { ", $it" } ?: ""
         val rutt = route?.let { " Det lyfte från ${it.first} och ska landa i ${it.second}." } ?: ""
         val håll = if (b.has("track")) " Det flyger ${compass(b.optDouble("track"))}." else ""
-        val fler = if (airborne > 1) " Det finns $airborne flygplan i närheten." else ""
-        val msg = "Närmaste flygplan är $vad$vem$sort. Det är $kmtxt och flyger på $höjd$fart.$rutt$håll$fler"
-        say(msg)
+        return "$vad$vem$sort, på $höjd$fart.$rutt$håll"
     }
 
     private var lastVoice = 0L
