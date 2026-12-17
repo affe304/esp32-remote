@@ -767,7 +767,7 @@ fun AppUpdateCard() {
             )
             val open = {
                 ctx.startActivity(Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/affe304/esp32-remote/releases/latest/download/fjarrkontroll.apk"))
+                    Uri.parse("https://github.com/affe304/esp32-remote/releases/latest/download/" + (if (link.latestFw > 0) "fjarrkontroll-v${link.latestFw}.apk" else "fjarrkontroll.apk")))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             if (newer) Button(onClick = open, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Ladda ner nya appen") }
