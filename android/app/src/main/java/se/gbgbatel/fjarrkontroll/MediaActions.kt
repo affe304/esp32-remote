@@ -277,6 +277,8 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         "DAT" to "Danish Air Transport", "BCS" to "European Air Transport", "FDX" to "FedEx", "UPS" to "UPS", "CLX" to "Cargolux", "TFL" to "TUI fly", "TUI" to "TUI",
     )
 
+    private val CARGO = setOf("FDX", "UPS", "DHK", "DHL", "BCS", "GTI", "CLX", "ABW", "TAY", "SQC", "CKS", "KZR", "NCA", "PAC", "ICL", "SRR", "WCW", "BOX", "CAO", "ETH2", "DAT")
+
     private fun compass(deg: Double): String {
         val n = listOf("norrut", "nordost", "österut", "sydost", "söderut", "sydväst", "västerut", "nordväst")
         return n[(((deg % 360) + 360) % 360 / 45 + 0.5).toInt() % 8]
@@ -345,12 +347,46 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         val airline = AIRLINES[pre]
         val who = if (call.isEmpty()) "Ett flygplan utan anropssignal" else if (airline != null) "$airline ${call.drop(3)}" else call
         val t = b.optString("t")
-        val typ = TYPES[t] ?: t.takeIf { it.isNotEmpty() }?.let { "typ $it" }
+        val typ = TYPES[t] ?: b.optString("desc").takeIf { it.isNotBlank() }?.lowercase()?.replaceFirstChar { it.uppercase() } ?: t.takeIf { it.isNotEmpty() }?.let { "typ $it" }
+        val cat = b.optString("category")
+        val flags = b.optInt("dbFlags", 0)
+        // Vad är det för sorts flyg? Går bara att utläsa ungefär ur flygdatan.
+        val kind = when {
+            flags and 1 != 0 -> "militärt flyg"
+            cat == "A7" -> "helikopter"
+            pre in CARGO -> "fraktflyg"
+            cat in listOf("A1", "A2") || (airline == null && call.length in 4..7 && call.any { it.isDigit() } && pre !in AIRLINES) -> "privat- eller småflyg"
+            airline != null -> "passagerarflyg"
+            else -> null
+        }
+        // Varifrån och vart? adsb.lols ruttdatabas (finns inte för alla flyg).
+        val route = if (call.isNotEmpty() && kind != "privat- eller småflyg") try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val c = java.net.URL("https://api.adsb.lol/api/0/routeset").openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 6000; c.readTimeout = 6000
+                c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("User-Agent", "fjarrkontroll-app")
+                val body = """{"planes":[{"callsign":"$call","lat":${b.optDouble("lat")},"lng":${b.optDouble("lon")}}]}"""
+                c.outputStream.use { it.write(body.toByteArray()) }
+                try {
+                    if (c.responseCode != 200) null else {
+                        val arr = org.json.JSONArray(c.inputStream.bufferedReader().readText())
+                        val o = arr.optJSONObject(0)
+                        val ap = o?.optJSONArray("_airports")
+                        if (ap != null && ap.length() >= 2) {
+                            fun nm(x: org.json.JSONObject) = x.optString("location").ifBlank { x.optString("name") }
+                            nm(ap.getJSONObject(0)) to nm(ap.getJSONObject(ap.length() - 1))
+                        } else null
+                    }
+                } finally { c.disconnect() }
+            }
+        } catch (e: Exception) { null } else null
         val km = b.optDouble("dst", 0.0) * 1.852
         val altM = ((b.optDouble("alt_baro", 0.0) * 0.3048) / 100).toInt() * 100
         val kmtxt = if (km < 3) "rakt ovanför oss" else "${km.toInt()} kilometer bort"
         val dir = if (b.has("track")) ", på väg ${compass(b.optDouble("track"))}" else ""
-        val msg = "Närmaste flygplan är $who" + (typ?.let { ", $it" } ?: "") + ", $kmtxt, på $altM meters höjd$dir." +
+        val msg = "Närmaste flygplan är $who" + (typ?.let { ", $it" } ?: "") + (kind?.let { ", $it" } ?: "") +
+            (route?.takeIf { it.first.isNotBlank() && it.second.isNotBlank() }?.let { ", från ${it.first} till ${it.second}" } ?: "") +
+            ", $kmtxt, på $altM meters höjd$dir." +
             if (airborne > 1) " Totalt $airborne flygplan i närheten." else ""
         say(msg)
     }
