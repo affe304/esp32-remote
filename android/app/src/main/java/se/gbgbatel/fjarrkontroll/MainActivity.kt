@@ -329,12 +329,12 @@ fun App() {
 
         item { DevicePreview(buttons) }
 
-        // ---- Mediaknappar på skärmen ----
+        // ---- Mediaknappar (av/på) ----
         item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("Mediaknappar på skärmen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("Stäng av de du inte använder. Utan mediaknappar får snabbknapparna hela skärmen.", fontSize = 14.sp)
+                    Text("Mediaknappar", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(if (link.fwInfo?.startsWith("xiao") == true) "Stäng av de mediaknappar du inte vill använda. En avstängd knapp gör ingenting." else "Stäng av de du inte använder. Utan mediaknappar får snabbknapparna hela skärmen.", fontSize = 14.sp)
                     listOf("Föregående", "Play/paus", "Nästa", "Volym ner", "Volym upp").forEachIndexed { i, t ->
                         SwitchRow(t, (mediaMask shr i) and 1 == 1, enabled = link.connected) { on ->
                             mediaMask = if (on) mediaMask or (1 shl i) else mediaMask and (1 shl i).inv()

@@ -284,6 +284,7 @@ Preferences prefs;
 std::mutex cfgMutex;
 std::vector<std::string> pendingCmds;
 
+uint8_t mediaMask = 0x1F;   // vilka mediaknappar som är på (bit 0 föregående, 1 play, 2 nästa, 3 volym ner, 4 volym upp), ställs från appen
 std::string serializeConfig() {
   std::string out;
   char buf[48];
@@ -293,6 +294,7 @@ std::string serializeConfig() {
     out += buf;
     if (i < 4) out += "\n";
   }
+  out += "\nM;" + std::to_string(mediaMask);
   return out;
 }
 
@@ -318,6 +320,7 @@ void saveConfig() { prefs.putString("cfg", serializeConfig().c_str()); }
 void loadConfig() {
   memcpy(quickButtons, defaultButtons, sizeof(quickButtons));
   prefs.begin("remote", false);
+  mediaMask = prefs.getUChar("media", 0x1F) & 0x1F;
   String cfg = prefs.getString("cfg", "");
   int start = 0;
   for (int i = 0; i < 5 && start < (int)cfg.length(); i++) {
@@ -379,7 +382,19 @@ void bleSetup() {
 }
 
 // ---------- Knapptryck ----------
+// Är knappen påslagen? Mediaknappar kan stängas av från appen.
+bool btnEnabled(int id) {
+  int bit = -1;
+  if (id == BPREV || id == 101) bit = 0;
+  else if (id == BPLAY) bit = 1;
+  else if (id == BNEXT || id == 100) bit = 2;
+  else if (id == BVOLDN) bit = 3;
+  else if (id == BVOLUP) bit = 4;
+  return bit < 0 || (mediaMask & (1 << bit));
+}
+
 void doPress(int id) {
+  if (!btnEnabled(id)) return;
   if (id <= BTN5) {
     char evt[4];
     snprintf(evt, sizeof(evt), "B%d", id + 1);
@@ -401,6 +416,7 @@ const char* const BTN_NAME[NUM_BTN] = {"B1", "B2", "B3", "B4", "B5", "PLAY", "VO
 bool hasLong(int id) { return id != BVOLDN && id != BVOLUP; }   // volym: håll inne = upprepa
 
 void doLong(int id) {
+  if (!btnEnabled(id)) return;
   char evt[16];
   snprintf(evt, sizeof(evt), "LONG %s", BTN_NAME[id]);
   if (!sendEvent(evt)) doPress(id);    // utan appen: samma som kort tryck
@@ -422,6 +438,10 @@ void processCommands() {
     } else if (cmd.startsWith("TEST ")) {
       int n = cmd.substring(5).toInt() - 1;
       if (n >= 0 && n < 5) { feedbackPress(); sendKey(quickButtons[n].modifier, quickButtons[n].keycode); }
+    } else if (cmd.startsWith("MEDIA ")) {
+      mediaMask = (uint8_t)(cmd.substring(6).toInt() & 0x1F);
+      prefs.putUChar("media", mediaMask);
+      feedbackPress();
     } else if (cmd == "RESET") {
       { std::lock_guard<std::mutex> lock(cfgMutex); memcpy(quickButtons, defaultButtons, sizeof(quickButtons)); }
       saveConfig();
@@ -569,7 +589,7 @@ void loop() {
       pressedAt[i] = lastRepeat[i] = now;
       lastActivity = now;
       longDone[i] = false;
-      feedbackPress();
+      if (btnEnabled(i)) feedbackPress();
       ignorePress[i] = connCount == 0;
       if (ignorePress[i]) beep(500, 120);          // inte ansluten än
       else if (!hasLong(i)) doPress(i);            // volym direkt; övriga när de släpps eller blir långa
