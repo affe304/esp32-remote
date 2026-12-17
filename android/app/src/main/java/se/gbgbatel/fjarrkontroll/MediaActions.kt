@@ -366,50 +366,44 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             airline != null -> "passagerarflyg"
             else -> null
         }
-        // Varifrån och vart? adsb.lols ruttdatabas (finns inte för alla flyg).
-        val route = if (call.isNotEmpty() && kind != "privat- eller småflyg") try {
+        // Varifrån och vart? adsbdb.com har ruttdatabas per anropssignal (GET /v0/callsign/<signal>), finns inte för alla flyg.
+        val route = if (call.isNotEmpty() && kind != "privat- eller småflyg" && kind != "militärt flyg") try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val c = java.net.URL("https://api.adsb.lol/api/0/routeset").openConnection() as java.net.HttpURLConnection
-                c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 6000; c.readTimeout = 6000
-                c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("User-Agent", "fjarrkontroll-app")
-                val body = """{"planes":[{"callsign":"$call","lat":${b.optDouble("lat")},"lng":${b.optDouble("lon")}}]}"""
-                c.outputStream.use { it.write(body.toByteArray()) }
+                val c = java.net.URL("https://api.adsbdb.com/v0/callsign/" + java.net.URLEncoder.encode(call, "UTF-8")).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 6000; c.readTimeout = 6000
+                c.setRequestProperty("User-Agent", "fjarrkontroll-app")
                 try {
-                    if (c.responseCode != 200) null else {
-                        val arr = org.json.JSONArray(c.inputStream.bufferedReader().readText())
-                        val o = arr.optJSONObject(0)
-                        val ap = o?.optJSONArray("_airports")
-                        if (ap != null && ap.length() >= 2) {
-                            fun nm(x: org.json.JSONObject) = x.optString("location").ifBlank { x.optString("name") }
-                            nm(ap.getJSONObject(0)) to nm(ap.getJSONObject(ap.length() - 1))
-                        } else null
+                    if (c.responseCode != 200) { DebugLog.log("Rutt för $call: HTTP ${c.responseCode}"); null } else {
+                        val fr = org.json.JSONObject(c.inputStream.bufferedReader().readText()).optJSONObject("response")?.optJSONObject("flightroute")
+                        fun nm(x: org.json.JSONObject?) = x?.optString("municipality")?.takeIf { it.isNotBlank() } ?: x?.optString("name")?.takeIf { it.isNotBlank() } ?: ""
+                        val o = nm(fr?.optJSONObject("origin")); val d = nm(fr?.optJSONObject("destination"))
+                        DebugLog.log("Rutt för $call: $o -> $d")
+                        if (o.isNotBlank() && d.isNotBlank()) o to d else null
                     }
                 } finally { c.disconnect() }
             }
-        } catch (e: Exception) { null } else null
+        } catch (e: Exception) { DebugLog.log("Rutt för $call misslyckades: ${e.message}"); null } else null
         val km = b.optDouble("dst", 0.0) * 1.852
         val altM = ((b.optDouble("alt_baro", 0.0) * 0.3048) / 100).toInt() * 100
         val kmh = (b.optDouble("gs", 0.0) * 1.852 / 10).toInt() * 10
-        // Barnvänligt: korta meningar, jämförelser och något kul att veta
-        val nära = if (km < 3) "Det är alldeles ovanför oss just nu!" else "Det är ungefär ${km.toInt()} kilometer bort."
-        val höjd = if (altM >= 1000) "Det flyger ungefär ${altM / 1000} kilometer upp i luften" + (if (altM >= 9000) ", högre än det högsta berget i världen." else ".")
-                   else "Det flyger ungefär $altM meter upp i luften."
-        val fart = if (kmh >= 100) " Det susar fram i ungefär $kmh kilometer i timmen" + (if (kmh >= 600) ", mycket snabbare än en bil." else ".") else ""
-        val kul = when (kind) {
-            "passagerarflyg" -> " Där inne sitter kanske hundratals människor som är på resa. Kanske äter de lunch eller tittar på film."
-            "fraktflyg" -> " Det här planet har paket och saker i stället för passagerare."
-            "helikopter" -> " Den har en stor propeller på taket som snurrar runt och runt, så att den kan sväva i luften."
-            "militärt flyg" -> " Det är ett flygplan som flygvapnet flyger. Det brukar vara supersnabba plan."
-            "privat- eller småflyg" -> " Det är ett litet plan med plats för bara några få personer. Kanske en pilot som flyger för skojs skull."
-            else -> ""
+        // Lugn och tydlig berättelse med enkla ord
+        val kmtxt = if (km < 3) "rakt ovanför oss" else "${km.toInt()} kilometer bort"
+        val höjd = if (altM >= 1000) "${altM / 1000} kilometers höjd" else "$altM meters höjd"
+        val fart = if (kmh >= 100) ", i ungefär $kmh kilometer i timmen" else ""
+        val vad = when (kind) {
+            "passagerarflyg" -> "ett passagerarflyg"
+            "fraktflyg" -> "ett fraktflyg"
+            "helikopter" -> "en helikopter"
+            "militärt flyg" -> "ett militärt flygplan"
+            "privat- eller småflyg" -> "ett litet privatplan"
+            else -> "ett flygplan"
         }
-        val vad = (kind?.takeIf { it != "privat- eller småflyg" && it != "militärt flyg" }?.let { " Det är ett $it" } ?: " Det är ett flygplan") +
-            (typ?.let { " av sorten $it" } ?: "") + "."
-        val vem = if (airline != null) " Det tillhör $airline." else ""
-        val rutt = route?.takeIf { it.first.isNotBlank() && it.second.isNotBlank() }?.let { " Det flyger från ${it.first} till ${it.second}." } ?: ""
+        val vem = if (airline != null) " från $airline" else ""
+        val sort = typ?.let { ", $it" } ?: ""
+        val rutt = route?.let { " Det lyfte från ${it.first} och ska landa i ${it.second}." } ?: ""
         val håll = if (b.has("track")) " Det flyger ${compass(b.optDouble("track"))}." else ""
-        val fler = if (airborne > 1) " Det finns $airborne flygplan i luften här omkring. Kan du se något av dem?" else ""
-        val msg = "Titta, ett flygplan!$vad$vem $nära $höjd$fart$rutt$håll$kul$fler"
+        val fler = if (airborne > 1) " Det finns $airborne flygplan i närheten." else ""
+        val msg = "Närmaste flygplan är $vad$vem$sort. Det är $kmtxt och flyger på $höjd$fart.$rutt$håll$fler"
         say(msg)
     }
 
