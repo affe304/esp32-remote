@@ -167,6 +167,7 @@ object RemoteLink {
     var statusIsError by mutableStateOf(false)
     var resumeTick by mutableStateOf(0)
     var battery by mutableStateOf(-1)
+    var charging by mutableStateOf(false)
     var lastEvent by mutableStateOf("")
 
     // Anslutning: automatiskt (inställning per telefon) eller med Anslut nu / Koppla från

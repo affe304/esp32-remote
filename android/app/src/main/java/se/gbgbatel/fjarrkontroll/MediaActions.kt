@@ -114,13 +114,17 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
         when {
             evt.startsWith("LONG ") -> longPress(evt.substring(5).trim())
+            evt == "B5" -> button5(RemoteLink.scope)
             evt.length == 2 && evt[0] == 'B' && evt[1].isDigit() -> selectButton(evt[1] - '1')
             evt == "PLAY" -> playPause()
             evt == "NEXT" -> skip(true)
             evt == "PREV" -> skip(false)
             evt == "VOLUP" -> volume(true)
             evt == "VOLDN" -> volume(false)
-            evt.startsWith("BAT ") -> battery(evt.substring(4).trim().toIntOrNull())
+            evt.startsWith("BAT ") -> {
+                val p = evt.substring(4).trim().split(" ")
+                battery(p[0].toIntOrNull(), p.getOrNull(1) == "C")
+            }
         }
     }
 
@@ -520,10 +524,36 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
     }
 
-    private fun battery(pct: Int?) {
+    private var lowSpoken = false
+    private fun battery(pct: Int?, charging: Boolean = false) {
         if (pct == null) return
         RemoteLink.battery = pct
-        if (pct <= 15) speak("Fjärrkontrollens batteri är lågt, $pct procent. Sätt den på laddning.")
+        RemoteLink.charging = charging
+        if (charging || pct > 20) lowSpoken = false
+        if (pct <= 15 && !charging && !lowSpoken) { lowSpoken = true; speak("Fjärrkontrollens batteri är lågt, $pct procent. Sätt den på laddning.") }
+    }
+
+    /** Läser upp batteristatus (tre tryck på knapp 5). */
+    fun speakBattery() {
+        val p = RemoteLink.battery
+        val msg = if (p < 0) "Batteristatus är inte känd ännu."
+            else "Fjärrkontrollens batteri är $p procent" + (if (RemoteLink.charging) " och laddas." else ".")
+        RemoteLink.report(msg)
+        if (ttsReady) tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "fkbat")
+    }
+
+    private var b5Count = 0
+    private var b5Job: Job? = null
+    /** Knapp 5: ett eller två tryck gör knappens funktion, tre tryck inom en kort stund läser upp batteriet. */
+    private fun button5(scope: kotlinx.coroutines.CoroutineScope) {
+        b5Count++
+        b5Job?.cancel()
+        b5Job = scope.launch {
+            if (b5Count >= 3) { b5Count = 0; speakBattery(); return@launch }
+            delay(650)
+            b5Count = 0
+            selectButton(4)
+        }
     }
 
     /** Ändrar medievolymen ett steg och spelar telefonens volymljud. */

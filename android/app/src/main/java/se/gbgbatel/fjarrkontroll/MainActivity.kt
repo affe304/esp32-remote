@@ -216,7 +216,7 @@ fun App() {
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                         )
                     }
-                    if (link.battery >= 0) Text("Batteri: ${link.battery} %", fontSize = 14.sp)
+                    if (link.battery >= 0) Text("Batteri: ${link.battery} %" + (if (link.charging) " – laddar ⚡" else ""), fontSize = 14.sp)
                     Text("Senaste knapptryck: ${link.lastEvent.ifBlank { "inget än" }}", fontSize = 14.sp)
                     Text(link.status, fontSize = 14.sp,
                         color = if (link.statusIsError) Bad else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))

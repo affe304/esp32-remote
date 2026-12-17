@@ -171,12 +171,29 @@ void feedbackConnected() { beep(1800, 60); vibrate(80); delay(80); beep(2400, 60
 void feedbackLowBatt()   { beep(900, 150); delay(100); beep(700, 250); }
 
 // ---------- Batteri ----------
-int batteryPercent() {
+int batteryMv() {
   uint32_t mv = 0;
   for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(PIN_BATT);
-  mv = mv / 8 * 2;                       // spänningsdelare 1:2
-  int pct = (int)((int32_t)mv - 3300) * 100 / (4150 - 3300);
+  return (int)(mv / 8 * 2);              // spänningsdelare 1:2
+}
+int batteryPercent() {
+  int pct = (batteryMv() - 3300) * 100 / (4150 - 3300);
   return constrain(pct, 0, 100);
+}
+
+// Laddning kan inte läsas direkt från laddkretsen. När USB ansluts hoppar batterispänningen upp
+// (laddström), och när den dras ur faller den tillbaka: ett steg på minst 40 mV på 10 s avgör.
+static bool charging = false;
+static int lastMv = 0;
+static uint32_t lastChgCheck = 0;
+void updateCharging(uint32_t now) {
+  if (lastChgCheck != 0 && now - lastChgCheck < 10000) return;
+  int mv = batteryMv();
+  if (lastMv != 0) {
+    if (mv - lastMv >= 40) charging = true;
+    else if (lastMv - mv >= 40) charging = false;
+  }
+  lastMv = mv; lastChgCheck = now ? now : 1;
 }
 
 // ---------- BLE HID ----------
@@ -506,10 +523,13 @@ void loop() {
   // Appen har just börjat lyssna: skicka batterinivån
   static bool wasListening = false;
   bool listening = appListening();
-  if (listening && !wasListening) {
-    char evt[12];
-    snprintf(evt, sizeof(evt), "BAT %d", batteryPercent());
+  updateCharging(now);
+  static uint32_t lastBatSent = 0;
+  if (listening && (!wasListening || now - lastBatSent > 20000)) {
+    char evt[16];
+    snprintf(evt, sizeof(evt), charging ? "BAT %d C" : "BAT %d", batteryPercent());
     sendEvent(evt);
+    lastBatSent = now;
   }
   wasListening = listening;
 
