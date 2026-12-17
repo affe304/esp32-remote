@@ -209,11 +209,18 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         speak("Klockan är $time. $day.")
     }
 
-    private fun speakBattery() {
+    /** Batteristatus: telefonen och fjärrkontrollen (även som tre tryck på knapp 5). Läses upp även om uppläsning är av. */
+    fun speakBattery() {
         val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val phone = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val remote = RemoteLink.battery
-        speak("Telefonen $phone procent." + if (remote >= 0) " Fjärrkontrollen $remote procent." else "")
+        val msg = "Telefonen $phone procent." + when {
+            remote < 0 -> " Fjärrkontrollens batteri är inte känt ännu."
+            RemoteLink.charging -> " Fjärrkontrollen $remote procent och laddas."
+            else -> " Fjärrkontrollen $remote procent."
+        }
+        RemoteLink.report(msg)
+        if (ttsReady) tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "fkbat")
     }
 
     private fun toggleSleep(minutes: Int) {
@@ -531,15 +538,6 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         RemoteLink.charging = charging
         if (charging || pct > 20) lowSpoken = false
         if (pct <= 15 && !charging && !lowSpoken) { lowSpoken = true; speak("Fjärrkontrollens batteri är lågt, $pct procent. Sätt den på laddning.") }
-    }
-
-    /** Läser upp batteristatus (tre tryck på knapp 5). */
-    fun speakBattery() {
-        val p = RemoteLink.battery
-        val msg = if (p < 0) "Batteristatus är inte känd ännu."
-            else "Fjärrkontrollens batteri är $p procent" + (if (RemoteLink.charging) " och laddas." else ".")
-        RemoteLink.report(msg)
-        if (ttsReady) tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "fkbat")
     }
 
     private var b5Count = 0
