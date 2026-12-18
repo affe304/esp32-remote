@@ -462,6 +462,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
         val wake = wakeNow
         RemoteLink.scope.launch {
+            waitTtsIdle()   // låt en pågående uppläsning (t.ex. klockan) bli klar, annars lyssnar assistenten på den
             val open = UnlockActivity.unlock(ctx, wake)
             DebugLog.log("Röstknapp: prefer=${prefer ?: "assistent"} upplåst=$open")
             if (prefer != "gemini" && chatGptVoice(open)) return@launch
@@ -708,6 +709,14 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
         RemoteLink.report("Spotify startade inte spellistan av sig själv – provar Spela-knappen", true)
         return false
+    }
+
+    /** Väntar tills vår egen röst har pratat klart (högst 20 s) och lägger till en kort paus. */
+    private suspend fun waitTtsIdle() {
+        if (!ttsReady) return
+        var waited = 0
+        while (tts.isSpeaking && waited < 20_000) { delay(150); waited += 150 }
+        if (waited > 0) { DebugLog.log("Väntade ${waited} ms på att uppläsningen skulle bli klar"); delay(500) }
     }
 
     @Volatile private var speakDone: kotlinx.coroutines.CompletableDeferred<Unit>? = null
