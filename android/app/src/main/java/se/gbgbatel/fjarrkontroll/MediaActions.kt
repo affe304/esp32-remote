@@ -273,15 +273,22 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         "A319" to "Airbus A319", "A320" to "Airbus A320", "A321" to "Airbus A321", "A20N" to "Airbus A320neo", "A21N" to "Airbus A321neo",
         "A332" to "Airbus A330-200", "A333" to "Airbus A330-300", "A359" to "Airbus A350-900", "A388" to "Airbus A380",
         "B737" to "Boeing 737", "B738" to "Boeing 737-800", "B739" to "Boeing 737-900", "B38M" to "Boeing 737 MAX 8", "B744" to "Boeing 747-400",
-        "B752" to "Boeing 757-200", "B763" to "Boeing 767-300", "B772" to "Boeing 777-200", "B77W" to "Boeing 777-300ER", "B788" to "Boeing 787-8", "B789" to "Boeing 787-9",
+        "B752" to "Boeing 757-200", "B763" to "Boeing 767-300", "B772" to "Boeing 777-200", "B77W" to "Boeing 777-300ER", "B788" to "Boeing 787-8", "B789" to "Boeing 787-9", "B78X" to "Boeing 787-10", "A35K" to "Airbus A350-1000", "A339" to "Airbus A330-900", "A338" to "Airbus A330-800",
         "E190" to "Embraer 190", "E170" to "Embraer 170", "AT76" to "ATR 72", "AT75" to "ATR 72", "DH8D" to "Dash 8 Q400", "CRJ9" to "CRJ-900",
         "C172" to "Cessna 172", "PC12" to "Pilatus PC-12", "H60" to "Black Hawk-helikopter",
     )
     private val AIRLINES = mapOf(
         "SAS" to "SAS", "SK" to "SAS", "NOZ" to "Norwegian", "NSZ" to "Norwegian", "RYR" to "Ryanair", "EZY" to "easyJet", "DLH" to "Lufthansa", "KLM" to "KLM",
-        "BAW" to "British Airways", "FIN" to "Finnair", "AFR" to "Air France", "THY" to "Turkish Airlines", "UAE" to "Emirates", "QTR" to "Qatar Airways",
+        "BAW" to "British Airways", "AFR" to "Air France", "THY" to "Turkish Airlines", "UAE" to "Emirates", "QTR" to "Qatar Airways",
         "WZZ" to "Wizz Air", "VLG" to "Vueling", "EIN" to "Aer Lingus", "SWR" to "Swiss", "AUA" to "Austrian", "LOT" to "LOT", "ICE" to "Icelandair",
         "DAT" to "Danish Air Transport", "BCS" to "European Air Transport", "FDX" to "FedEx", "UPS" to "UPS", "CLX" to "Cargolux", "TFL" to "TUI fly", "TUI" to "TUI",
+        "UAL" to "United", "DAL" to "Delta", "AAL" to "American Airlines", "ACA" to "Air Canada", "ANA" to "ANA", "JAL" to "Japan Airlines", "SIA" to "Singapore Airlines",
+        "CPA" to "Cathay Pacific", "CCA" to "Air China", "CES" to "China Eastern", "CSN" to "China Southern", "ETH" to "Ethiopian", "ETD" to "Etihad", "SVA" to "Saudia",
+        "THA" to "Thai Airways", "KAL" to "Korean Air", "AAR" to "Asiana", "QFA" to "Qantas", "IBE" to "Iberia", "TAP" to "TAP", "AZA" to "ITA Airways", "VIR" to "Virgin Atlantic",
+        "BEL" to "Brussels Airlines", "AEE" to "Aegean", "EWG" to "Eurowings", "NAX" to "Norwegian", "SZS" to "Sunclass", "CFG" to "Condor", "AIC" to "Air India",
+        "MSR" to "EgyptAir", "RAM" to "Royal Air Maroc", "LAN" to "LATAM", "TAM" to "LATAM", "AVA" to "Avianca", "PGT" to "Pegasus", "ELY" to "El Al", "OMA" to "Oman Air",
+        "GFA" to "Gulf Air", "KAC" to "Kuwait Airways", "RJA" to "Royal Jordanian", "UZB" to "Uzbekistan Airways", "AZV" to "Azimut", "BBD" to "Braathens Regional",
+        "WIF" to "Widerøe", "DLA" to "Air Dolomiti", "FIN" to "Finnair", "TVF" to "Transavia", "TRA" to "Transavia", "BTI" to "airBaltic", "EXS" to "Jet2",
     )
 
     private val CARGO = setOf("FDX", "UPS", "DHK", "DHL", "BCS", "GTI", "CLX", "ABW", "TAY", "SQC", "CKS", "KZR", "NCA", "PAC", "ICL", "SRR", "WCW", "BOX", "CAO", "ETH2", "DAT")
@@ -357,21 +364,16 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     private suspend fun describePlane(b: org.json.JSONObject): String {
         val call = b.optString("flight").trim()
         val pre = call.take(3)
-        val airline = AIRLINES[pre]
+        val ownOp = b.optString("ownOp").trim()          // ägare/operatör ur flygplansdatabasen, om den finns
         val t = b.optString("t")
-        val typ = TYPES[t] ?: b.optString("desc").takeIf { it.isNotBlank() }?.lowercase()?.replaceFirstChar { it.uppercase() } ?: t.takeIf { it.isNotEmpty() }?.let { "typ $it" }
+        val desc = b.optString("desc").trim()
+        val typ = TYPES[t] ?: desc.takeIf { it.isNotBlank() }?.lowercase()?.replaceFirstChar { it.uppercase() } ?: t.takeIf { it.isNotEmpty() }?.let { "typ $it" }
         val cat = b.optString("category")
         val flags = b.optInt("dbFlags", 0)
-        val kind = when {
-            flags and 1 != 0 -> "militärt flyg"
-            cat == "A7" -> "helikopter"
-            pre in CARGO -> "fraktflyg"
-            cat in listOf("A1", "A2") || (airline == null && call.length in 4..7 && call.any { it.isDigit() } && pre !in AIRLINES) -> "privat- eller småflyg"
-            airline != null -> "passagerarflyg"
-            else -> null
-        }
+        DebugLog.log("Flygplan: flight=$call typ=$t desc=$desc kategori=$cat ägare=$ownOp dbFlags=$flags höjd=${b.opt("alt_baro")}")
         // Varifrån och vart? adsbdb.com har ruttdatabas per anropssignal (GET /v0/callsign/<signal>), finns inte för alla flyg.
-        val route = if (call.isNotEmpty() && kind != "privat- eller småflyg" && kind != "militärt flyg") try {
+        var routeAirline = ""
+        val route = if (call.isNotEmpty() && flags and 1 == 0 && cat != "A7") try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val c = java.net.URL("https://api.adsbdb.com/v0/callsign/" + java.net.URLEncoder.encode(call, "UTF-8")).openConnection() as java.net.HttpURLConnection
                 c.connectTimeout = 6000; c.readTimeout = 6000
@@ -380,13 +382,26 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                     if (c.responseCode != 200) { DebugLog.log("Rutt för $call: HTTP ${c.responseCode}"); null } else {
                         val fr = org.json.JSONObject(c.inputStream.bufferedReader().readText()).optJSONObject("response")?.optJSONObject("flightroute")
                         fun nm(x: org.json.JSONObject?) = x?.optString("municipality")?.takeIf { it.isNotBlank() } ?: x?.optString("name")?.takeIf { it.isNotBlank() } ?: ""
+                        routeAirline = fr?.optJSONObject("airline")?.optString("name") ?: ""
                         val o = nm(fr?.optJSONObject("origin")); val d = nm(fr?.optJSONObject("destination"))
-                        DebugLog.log("Rutt för $call: $o -> $d")
+                        DebugLog.log("Rutt för $call: $o -> $d (bolag $routeAirline)")
                         if (o.isNotBlank() && d.isNotBlank()) o to d else null
                     }
                 } finally { c.disconnect() }
             }
         } catch (e: Exception) { DebugLog.log("Rutt för $call misslyckades: ${e.message}"); null } else null
+        val operator = AIRLINES[pre] ?: routeAirline.ifBlank { ownOp }.ifBlank { null }
+        // Passagerare eller frakt går inte att utläsa ur flygdatan. Säg bara det vi faktiskt har belägg för.
+        val cargoRe = Regex("cargo|express|freight|logistic|parcel|fedex|\\bups\\b|dhl|atlas air|kalitta|frakt", RegexOption.IGNORE_CASE)
+        val isCargo = pre in CARGO || cargoRe.containsMatchIn(operator ?: "") || cargoRe.containsMatchIn(desc)
+        val kind = when {
+            flags and 1 != 0 -> "militärt flyg"
+            cat == "A7" -> "helikopter"
+            isCargo -> "fraktflyg"
+            cat in listOf("A1", "A2") -> "litet flygplan"                       // lätta plan, oftast privat- eller skolflyg
+            route != null && AIRLINES[pre] != null -> "passagerarflyg"           // känt bolag med ordinarie rutt
+            else -> null                                                         // vet inte: säg bara "flygplan"
+        }
         val altM = ((b.optDouble("alt_baro", 0.0) * 0.3048) / 100).toInt() * 100
         val kmh = (b.optDouble("gs", 0.0) * 1.852 / 10).toInt() * 10
         val höjd = if (altM >= 1000) "${altM / 1000} kilometers höjd" else "$altM meters höjd"
@@ -396,10 +411,10 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             "fraktflyg" -> "ett fraktflyg"
             "helikopter" -> "en helikopter"
             "militärt flyg" -> "ett militärt flygplan"
-            "privat- eller småflyg" -> "ett litet privatplan"
+            "litet flygplan" -> "ett litet flygplan"
             else -> "ett flygplan"
         }
-        val vem = if (airline != null) " från $airline" else ""
+        val vem = if (operator != null) " från $operator" else ""
         val sort = typ?.let { ", $it" } ?: ""
         val rutt = route?.let { " Det lyfte från ${it.first} och ska landa i ${it.second}." } ?: ""
         val håll = if (b.has("track")) " Det flyger ${compass(b.optDouble("track"))}." else ""
