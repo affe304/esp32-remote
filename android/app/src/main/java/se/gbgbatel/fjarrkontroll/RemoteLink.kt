@@ -44,6 +44,14 @@ fun spokenTime(min: Int): String {
 class AppPrefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("fjarrkontroll", Context.MODE_PRIVATE)
 
+    /** Vald röst (TextToSpeech-röstens namn) och talhastighet. */
+    var ttsVoice: String?
+        get() = p.getString("ttsVoice", null)
+        set(v) = p.edit().putString("ttsVoice", v).apply()
+    var ttsRate: Float
+        get() = p.getFloat("ttsRate", 1.0f)
+        set(v) = p.edit().putFloat("ttsRate", v).apply()
+
     fun pkg(i: Int): String? = p.getString("pkg$i", null)
     fun setPkg(i: Int, pkg: String?) = p.edit().putString("pkg$i", pkg).apply()
 

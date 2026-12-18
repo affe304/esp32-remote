@@ -35,9 +35,15 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         tts = TextToSpeech(ctx) { st ->
             if (st == TextToSpeech.SUCCESS) {
                 tts.language = Locale("sv", "SE")
+                applyTts(tts, prefs)
                 ttsReady = true
             }
         }
+    }
+    /** Läser in vald röst och hastighet före varje uppläsning, så ändringar i appen gäller direkt. */
+    private fun sayTts(text: String, mode: Int, params: android.os.Bundle?, id: String) {
+        applyTts(tts, prefs)
+        tts.speak(text, mode, params, id)
     }
     private val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
     private val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -46,7 +52,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
 
     fun speak(text: String) {
         if (prefs.speech && ttsReady && text.isNotBlank()) {
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "fk")
+            sayTts(text, TextToSpeech.QUEUE_FLUSH, null, "fk")
         }
     }
 
@@ -91,7 +97,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (!ttsReady) return
         val c = java.util.Calendar.getInstance()
         val now = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
-        tts.speak("Klockan är ${spokenTime(((now + 10) / 15 * 15) % 1440)}. Fjärrkontrollen är avstängd till klockan ${spokenTime(prefs.quietTo)}.",
+        sayTts("Klockan är ${spokenTime(((now + 10) / 15 * 15) % 1440)}. Fjärrkontrollen är avstängd till klockan ${spokenTime(prefs.quietTo)}.",
             TextToSpeech.QUEUE_ADD, null, "fkqq")
     }
 
@@ -109,7 +115,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                         mp.setOnCompletionListener { it.release() }
                         mp.prepare(); mp.start()
                     } catch (e: Exception) { DebugLog.log("Kunde inte spela inspelning: ${e.message}") }
-                } else if (ttsReady) tts.speak(prefs.quietMsg, TextToSpeech.QUEUE_FLUSH, null, "fkq")
+                } else if (ttsReady) sayTts(prefs.quietMsg, TextToSpeech.QUEUE_FLUSH, null, "fkq")
             }
             return
         }
@@ -228,7 +234,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         val msg = "Telefonen $phone procent $phoneChg." +
             if (remote < 0) " Fjärrkontrollens batteri är inte känt ännu." else " Fjärrkontrollen $remote procent $remoteChg."
         RemoteLink.report(msg)
-        if (ttsReady) tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "fkbat")
+        if (ttsReady) sayTts(msg, TextToSpeech.QUEUE_FLUSH, null, "fkbat")
     }
 
     private fun toggleSleep(minutes: Int) {
@@ -331,7 +337,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
 
     /** Säger vilket flygplan som är närmast ovanför (eller i närheten). Plats från telefonen, flygdata från adsb.lol. */
     suspend fun planeOverhead() {
-        fun say(t: String) { RemoteLink.report(t); if (ttsReady) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "fkplane") }
+        fun say(t: String) { RemoteLink.report(t); if (ttsReady) sayTts(t, TextToSpeech.QUEUE_FLUSH, null, "fkplane") }
         val loc = myLocation()
         if (loc == null) { say("Jag vet inte var du är. Ge appen tillstånd att använda platsen."); return }
         say("Letar efter flygplan")
@@ -767,4 +773,14 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             else -> mediaKeyGlobal(key)
         }
     }
+}
+
+
+/** Sätter vald svensk röst och hastighet på en TextToSpeech. Faller tillbaka på standardrösten om den valda saknas. */
+fun applyTts(t: TextToSpeech, prefs: AppPrefs) {
+    try {
+        val want = prefs.ttsVoice
+        if (want != null) t.voices?.firstOrNull { it.name == want }?.let { t.voice = it }
+        t.setSpeechRate(prefs.ttsRate.coerceIn(0.5f, 1.6f))
+    } catch (e: Exception) { DebugLog.log("Röstinställning misslyckades: ${e.message}") }
 }

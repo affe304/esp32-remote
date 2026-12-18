@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -266,6 +267,7 @@ fun App() {
         }
 
         // ---- Förbjudna tider ----
+        item { VoiceCard(link.prefs) }
         item { QuietCard(link.prefs) }
 
         // ---- Engångsinställning ----
@@ -878,7 +880,7 @@ fun QuietCard(prefs: AppPrefs) {
             lateinit var t: android.speech.tts.TextToSpeech
             t = android.speech.tts.TextToSpeech(ctx) { st ->
                 if (st == android.speech.tts.TextToSpeech.SUCCESS) {
-                    t.language = java.util.Locale("sv", "SE"); t.speak(prefs.quietMsg, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "t")
+                    t.language = java.util.Locale("sv", "SE"); applyTts(t, prefs); t.speak(prefs.quietMsg, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "t")
                 }
             }
         }
@@ -957,3 +959,65 @@ fun QuietCard(prefs: AppPrefs) {
 /** Färgerna på de utskrivna knapparna på handfjärren (knapp 1–5), så appen visar samma färg som knappen. */
 val HAND_COLORS = listOf(0xFFC0C0C0, 0xFF5B6CC8, 0xFFF2C230, 0xFFE03030, 0xFF1E1E1E)
 val HAND_COLOR_NAMES = listOf("grå", "blå", "gul", "röd", "svart")
+
+
+/** Val av röst och talhastighet för all uppläsning (tid, batteri, flygplan, låttitlar). */
+@Composable
+fun VoiceCard(prefs: AppPrefs) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var voices by remember { mutableStateOf<List<android.speech.tts.Voice>>(emptyList()) }
+    var sel by remember { mutableStateOf(prefs.ttsVoice) }
+    var rate by remember { mutableStateOf(prefs.ttsRate) }
+    var open by remember { mutableStateOf(false) }
+    val tts = remember { arrayOfNulls<android.speech.tts.TextToSpeech>(1) }
+    DisposableEffect(Unit) {
+        val t = android.speech.tts.TextToSpeech(ctx) { st ->
+            if (st == android.speech.tts.TextToSpeech.SUCCESS) {
+                val list = try { tts[0]?.voices?.filter { it.locale.language == "sv" }?.sortedBy { it.name } ?: emptyList() } catch (_: Exception) { emptyList() }
+                voices = list
+            }
+        }
+        tts[0] = t
+        onDispose { t.shutdown() }
+    }
+    fun say(text: String) {
+        val t = tts[0] ?: return
+        t.language = java.util.Locale("sv", "SE")
+        applyTts(t, prefs)
+        t.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "voicecard")
+    }
+    fun label(v: android.speech.tts.Voice, i: Int): String {
+        val q = if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) " (hög kvalitet)" else ""
+        val net = if (v.isNetworkConnectionRequired) " (kräver nät)" else ""
+        return "Röst ${i + 1}$q$net"
+    }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Röst", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Hastighet: ${"%.1f".format(rate)}×", fontSize = 15.sp)
+            Slider(value = rate, onValueChange = { rate = it; prefs.ttsRate = it }, valueRange = 0.6f..1.5f)
+            OutlinedButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                val idx = voices.indexOfFirst { it.name == sel }
+                Text(if (idx >= 0) label(voices[idx], idx) else "Telefonens standardröst")
+            }
+            if (open) {
+                OutlinedButton(onClick = { sel = null; prefs.ttsVoice = null; open = false; say("Det här är telefonens standardröst.") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Telefonens standardröst") }
+                voices.forEachIndexed { i, v ->
+                    OutlinedButton(onClick = { sel = v.name; prefs.ttsVoice = v.name; open = false; say("Hej, så här låter den här rösten.") },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(label(v, i)) }
+                }
+                if (voices.isEmpty()) Text("Hittade inga svenska röster. Installera fler under telefonens röstinställningar.", fontSize = 14.sp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { say("Närmaste flygplan är ett flygplan från SAS, Airbus A320. Klockan är halv tre.") },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Prova") }
+                OutlinedButton(onClick = {
+                    try { ctx.startActivity(android.content.Intent("com.android.settings.TTS_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {
+                        try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                    }
+                }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Fler röster") }
+            }
+        }
+    }
+}
