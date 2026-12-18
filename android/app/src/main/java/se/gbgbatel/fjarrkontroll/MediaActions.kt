@@ -418,7 +418,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         val sort = typ?.let { ", $it" } ?: ""
         val rutt = route?.let { " Det lyfte från ${it.first} och ska landa i ${it.second}." } ?: ""
         val håll = if (b.has("track")) " Det flyger ${compass(b.optDouble("track"))}." else ""
-        return "$vad$vem$sort, på $höjd$fart.$rutt$håll"
+        return "$vad$vem$sort$fart.$rutt$håll"
     }
 
     private var lastVoice = 0L
