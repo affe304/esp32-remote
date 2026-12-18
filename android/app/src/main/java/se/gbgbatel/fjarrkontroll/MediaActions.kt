@@ -219,7 +219,9 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     private fun speakTime() {
         val sv = Locale("sv", "SE")
         val now = Date()
-        val time = SimpleDateFormat("HH:mm", sv).format(now)
+        val cal = java.util.Calendar.getInstance()
+        val mins = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        val time = spokenTime(((mins + 10) / 15 * 15) % 1440)   // 12-timmars, avrundat till kvart: "kvart över tre"
         val day = SimpleDateFormat("EEEE d MMMM", sv).format(now)
         speak("Klockan är $time. $day.")
     }
