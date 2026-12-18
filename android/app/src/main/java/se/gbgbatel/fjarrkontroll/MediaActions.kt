@@ -710,12 +710,38 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         return false
     }
 
+    @Volatile private var speakDone: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /** Läser upp texten och väntar tills rösten är klar (högst 15 s). */
+    private suspend fun speakAndWait(text: String) {
+        if (!prefs.speech || !ttsReady || text.isBlank()) return
+        val d = kotlinx.coroutines.CompletableDeferred<Unit>()
+        speakDone = d
+        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) { if (id == "fkwait") d.complete(Unit) }
+            @Deprecated("Deprecated in Java") override fun onError(id: String?) { if (id == "fkwait") d.complete(Unit) }
+        })
+        sayTts(text, TextToSpeech.QUEUE_FLUSH, null, "fkwait")
+        kotlinx.coroutines.withTimeoutOrNull(15_000) { d.await() }
+    }
+
     private suspend fun announceTitle(pkg: String) {
-        // Läs upp titeln när den finns.
+        // Läs upp titeln när den finns. Spelar appen redan (t.ex. Storytels berättarröst) pausar vi den medan titeln läses
+        // och startar den igen efter en kort paus, så att rösterna inte pratar i munnen på varandra.
         for (n in 0 until 10) {
             delay(500)
-            val t = title(controllerFor(pkg))
-            if (!t.isNullOrBlank()) { delay(600); speak(t); break }
+            val c = controllerFor(pkg)
+            val t = title(c)
+            if (!t.isNullOrBlank()) {
+                if (prefs.speech && ttsReady) {
+                    val wasPlaying = isPlaying(c)
+                    if (wasPlaying) { c?.transportControls?.pause(); delay(300) }
+                    speakAndWait(t)
+                    if (wasPlaying) { delay(600); controllerFor(pkg)?.transportControls?.play() }
+                }
+                break
+            }
         }
     }
 
