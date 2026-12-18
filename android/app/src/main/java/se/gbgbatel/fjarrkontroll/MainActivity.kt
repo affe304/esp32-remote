@@ -88,6 +88,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         RemoteLink.resumeTick++
+        AppUpdate.resume(this)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        AppUpdate.onInstallIntent(this, intent)
     }
 }
 
@@ -177,7 +183,7 @@ fun App() {
     var vibStr by remember { mutableStateOf(100f) }
     var vibMs by remember { mutableStateOf(35f) }
 
-    LaunchedEffect(Unit) { link.checkLatest() }
+    LaunchedEffect(Unit) { link.checkLatest(); AppUpdate.toastIfNewer(ctx) }
 
     LaunchedEffect(link.connected) {
         if (link.connected) {
@@ -804,32 +810,26 @@ fun FirmwareCard(scope: kotlinx.coroutines.CoroutineScope) {
 fun AppUpdateCard() {
     val ctx = LocalContext.current
     val link = RemoteLink
-    val mine = remember {
-        try {
-            val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-            if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
-        } catch (_: Exception) { 0 }
-    }
+    val mine = remember { AppUpdate.installed(ctx) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { link.checkLatest() }
     val newer = link.latestFw > mine
+    val act = ctx as? android.app.Activity
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Appen", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text("Den här appen: version $mine", fontSize = 14.sp)
             if (link.latestFw > 0) Text(
-                if (newer) "Ny version ${link.latestFw} finns på GitHub" else "Du har den senaste versionen",
+                if (newer) "Ny version ${link.latestFw} finns" else "Du har den senaste versionen",
                 fontSize = 14.sp, fontWeight = if (newer) FontWeight.Bold else FontWeight.Normal
             )
-            val open = {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/affe304/esp32-remote/releases/latest/download/" + (if (link.latestFw > 0) "fjarrkontroll-v${link.latestFw}.apk" else "fjarrkontroll.apk")))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            if (newer) Button(onClick = open, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Ladda ner nya appen") }
-            else OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text("Ladda ner appen från GitHub") }
-            TextButton(onClick = { scope.launch { link.checkLatest() } }) { Text("Sök efter ny version") }
-            Text("Öppna filen när den laddats ner och välj Uppdatera.", fontSize = 13.sp,
+            if (AppUpdate.busy && AppUpdate.progress >= 0)
+                androidx.compose.material3.LinearProgressIndicator(progress = { AppUpdate.progress / 100f }, modifier = Modifier.fillMaxWidth())
+            AppUpdate.msg?.let { Text(it, fontSize = 14.sp) }
+            if (newer) Button(onClick = { act?.let { AppUpdate.start(it) } }, enabled = !AppUpdate.busy && act != null,
+                modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Uppdatera appen till ${link.latestFw}") }
+            TextButton(onClick = { scope.launch { link.checkLatest(); AppUpdate.msg = null } }, enabled = !AppUpdate.busy) { Text("Sök efter ny version") }
+            Text("Appen hämtar uppdateringen själv och Android frågar sedan om du vill installera.", fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
         }
     }
