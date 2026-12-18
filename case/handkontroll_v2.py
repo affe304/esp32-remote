@@ -327,7 +327,7 @@ def make_cap(shape, size, flange, sym):
         cap = cap.union(cq.Workplane("XY").workplane(offset=CAP_FLANGE).rect(size, size).extrude(stem_h).edges("|Z").fillet(2.0))
     top = CAP_FLANGE + stem_h
     cap = cap.faces(">Z").edges().fillet(1.0)
-    dished = shape == "round"
+    dished = False   # plana knapptoppar (tidigare skålade, DISH=0,6)
     if dished:
         rd = size / 2 - 1.2
         Rs = (rd ** 2 + DISH ** 2) / (2 * DISH)
