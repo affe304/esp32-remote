@@ -23,6 +23,8 @@ USB-C-öppningen sitter för XIAO lödd platt mot kortet (USB-mitt 15,2 mm från
 `VARIANT=mindre python3 handkontroll_v2.py` bygger den mindre lådan (65 × 170 × 24 mm) till `out_mindre/`.
 Kontrollerat mot krockar (dec 2026): summer max Ø12,2 × 6,5 mm (t.ex. PS1240), vibrationsmotor Ø10 × 2,7 mm, batteri max 6,3 mm tjockt, ben under kortet klippta till ~1,5 mm.
 
+**Mindre (från 18 dec 2026):** batteriet är Electrokit 41033095, LiPo 3,7 V 620 mAh, 40,5 × 20 × 8,5 mm. Det ligger tvärs i huvudet i en ficka som går 1 mm ner i botten (21 × 41,5 mm, 1 mm botten kvar). Kortet ligger 1,2 mm högre än förut (undersida 12,2 mm), så lådan är 27,0 mm hög. Klipp bort BEC-kontakten och löd kablarna på XIAO:ns batteriplattor (röd BAT+, svart BAT−). Det finns plats för 1 mm skumtejp ovanpå batteriet, men inte under.
+
 ## Snäpplock (dec 2026)
 Locket har en 4 mm djup kant med en liten vulst runt om som klickar i ett spår på insidan av väggen, som en matlåda. Inga hål eller skruvar syns.
 Stäng: tryck ner locket runt om tills det klickar. Öppna: sätt ett mynt eller en nagel i skåran vid huvudets front och bänd upp.

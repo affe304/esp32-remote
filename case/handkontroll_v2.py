@@ -25,6 +25,11 @@ DISH = 0.6           # skålade knapptoppar (djup)
 GAP = 0.5            # spel mellan kort och vägg
 FLOOR = 2.0
 BOARD_Z = 11.0       # kortets undersida (batteri + benlängd under)
+if VARIANT == "mindre":
+    # Electrokit 41033095 (Akyga LP852040), LiPo 620 mAh: 40,5 x 20 x 8,5 mm. Fickan går 1 mm ner i botten
+    # (1 mm botten kvar under batteriet) och kortet ligger 1,2 mm högre än förut: 1 + 8,5 + 2,7 mm för stiften.
+    BATT_T, BATT_POCKET = 8.5, 1.0
+    BOARD_Z = FLOOR - BATT_POCKET + BATT_T + 2.7
 BOARD_T = 1.6
 SW_H = 7.3           # Omron B3F-4055
 ACT_Z = BOARD_Z + BOARD_T + SW_H
@@ -113,7 +118,7 @@ def cap_center(key):
 if MINDRE:
     HEAD_BOLTS = [P(-13.5, -13.5), P(13.5, -13.5), P(-14.5, 14.5)]
     BOARD_SCREWS = [P(0, 63.25), P(0, 98.25)]
-    BATT = (51.0, 21.0)            # LiPo 602050 tvärs under huvudet
+    BATT = (41.5, 21.0)            # LiPo 620 mAh (40,5 x 20 x 8,5) tvärs under huvudet, 0,5 mm spel runt om
     BATT2 = (31.0, 38.0, -38.5)    # alternativ: 500 mAh-cell (503035 m.fl.) på längden i skaftet, centrum kortets y=38,5
     BZ_VB = (P(-9.5, 80), P(9.5, 80))
     LIP_IN = 1.4
@@ -196,8 +201,10 @@ def make_base():
     for (x, y) in BOARD_SCREWS:
         base = base.union(cyl(x, y, standoff_r(y) if MINDRE else 3.0, BOARD_Z - FLOOR, FLOOR))
         base = base.cut(cyl(x, y, 1.1, 8.0, BOARD_Z - 7.9))      # styrhål för M2,5 självgängande
-    # Batterifack (LiPo 603060 liggande tvärs i huvudet): hörnlister, öppna för kablar
+    # Batterifack (LiPo liggande tvärs i huvudet): hörnlister, öppna för kablar
     bw, bh = BATT
+    if MINDRE:   # ficka i botten för det tjocka batteriet
+        base = base.cut(cq.Workplane("XY").workplane(offset=FLOOR - BATT_POCKET).rect(bw, bh).extrude(BATT_POCKET + 0.01))
     for sx in (-1, 1):
         for sy in (-1, 1):
             cx, cy = sx * (bw / 2 + 0.6), sy * (bh / 2 + 0.6)
