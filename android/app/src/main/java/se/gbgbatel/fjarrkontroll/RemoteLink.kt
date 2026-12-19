@@ -48,6 +48,13 @@ class AppPrefs(ctx: Context) {
     var ttsVoice: String?
         get() = p.getString("ttsVoice", null)
         set(v) = p.edit().putString("ttsVoice", v).apply()
+    /** Samtal: svara med play-knappen (långt tryck avvisar/lägger på) och läs upp vem som ringer. */
+    var callAnswer: Boolean
+        get() = p.getBoolean("callAnswer", true)
+        set(v) = p.edit().putBoolean("callAnswer", v).apply()
+    var callSpeak: Boolean
+        get() = p.getBoolean("callSpeak", true)
+        set(v) = p.edit().putBoolean("callSpeak", v).apply()
     var ttsRate: Float
         get() = p.getFloat("ttsRate", 1.0f)
         set(v) = p.edit().putFloat("ttsRate", v).apply()

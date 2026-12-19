@@ -137,6 +137,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     suspend fun handle(evt: String) {
+        if (handleCall(evt)) return
         if (!evt.startsWith("BAT ") && prefs.isQuietNow()) {
             DebugLog.log("Förbjuden tid: $evt ignoreras")
             val now = System.currentTimeMillis()
@@ -168,6 +169,90 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                 battery(p[0].toIntOrNull(), p.getOrNull(1) == "C")
             }
         }
+    }
+
+    // ---------------- Samtal ----------------
+    @Volatile var callState = android.telephony.TelephonyManager.CALL_STATE_IDLE
+    private var ringJob: Job? = null
+    private var lastNumber: String? = null
+
+    private val phoneReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val st = i.getStringExtra(android.telephony.TelephonyManager.EXTRA_STATE) ?: return
+            @Suppress("DEPRECATION") val num = i.getStringExtra(android.telephony.TelephonyManager.EXTRA_INCOMING_NUMBER)
+            DebugLog.log("Samtal: $st nummer=${if (num.isNullOrBlank()) "okänt" else "ja"}")
+            when (st) {
+                android.telephony.TelephonyManager.EXTRA_STATE_RINGING -> {
+                    if (callState != android.telephony.TelephonyManager.CALL_STATE_RINGING) lastNumber = null
+                    callState = android.telephony.TelephonyManager.CALL_STATE_RINGING
+                    if (!num.isNullOrBlank()) lastNumber = num
+                    if (prefs.callSpeak && ttsReady) {
+                        ringJob?.cancel()
+                        // Numret kommer ofta i en andra signal strax efter den första.
+                        val hasNum = lastNumber != null
+                        ringJob = RemoteLink.scope.launch {
+                            if (!hasNum) delay(1200)
+                            for (n in 0 until 3) {
+                                if (callState != android.telephony.TelephonyManager.CALL_STATE_RINGING) break
+                                announceCaller(lastNumber)
+                                delay(8000)
+                            }
+                        }
+                    }
+                }
+                android.telephony.TelephonyManager.EXTRA_STATE_OFFHOOK -> {
+                    callState = android.telephony.TelephonyManager.CALL_STATE_OFFHOOK
+                    ringJob?.cancel(); if (ttsReady) tts.stop()
+                }
+                else -> { callState = android.telephony.TelephonyManager.CALL_STATE_IDLE; ringJob?.cancel(); lastNumber = null }
+            }
+        }
+    }
+
+    init {
+        try {
+            val f = android.content.IntentFilter(android.telephony.TelephonyManager.ACTION_PHONE_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(phoneReceiver, f, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(phoneReceiver, f)
+        } catch (e: Exception) { DebugLog.log("Samtalslyssnare misslyckades: ${e.message}") }
+    }
+
+    private fun contactName(number: String): String? = try {
+        val uri = Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        ctx.contentResolver.query(uri, arrayOf(android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    } catch (e: Exception) { DebugLog.log("Kontaktsökning misslyckades: ${e.javaClass.simpleName}"); null }
+
+    private suspend fun announceCaller(number: String?) {
+        val text = when {
+            number.isNullOrBlank() -> "Okänt nummer ringer."
+            else -> {
+                val name = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { contactName(number) }
+                if (name != null) "$name ringer." else "Nummer ${number.filter { it.isDigit() }.toCharArray().joinToString(" ")} ringer."
+            }
+        }
+        RemoteLink.report(text)
+        sayTts(text, TextToSpeech.QUEUE_FLUSH, null, "fkcall")
+    }
+
+    /** Play svarar när det ringer; långt tryck på play avvisar eller lägger på. Returnerar true om knapptrycket användes. */
+    private fun handleCall(evt: String): Boolean {
+        if (!prefs.callAnswer || callState == android.telephony.TelephonyManager.CALL_STATE_IDLE) return false
+        val tm = ctx.getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager
+        return try {
+            when {
+                evt == "PLAY" && callState == android.telephony.TelephonyManager.CALL_STATE_RINGING -> {
+                    tm.acceptRingingCall(); RemoteLink.report("Svarar på samtalet"); true
+                }
+                evt == "LONG PLAY" -> {
+                    @Suppress("DEPRECATION") tm.endCall()
+                    RemoteLink.report(if (callState == android.telephony.TelephonyManager.CALL_STATE_RINGING) "Avvisar samtalet" else "Lägger på"); true
+                }
+                else -> false
+            }
+        } catch (e: SecurityException) {
+            RemoteLink.report("Ge appen tillstånd att svara på samtal (Samtal i appen)", true); true
+        } catch (e: Exception) { DebugLog.log("Samtalsåtgärd misslyckades: ${e.message}"); false }
     }
 
     private var sleepJob: Job? = null
@@ -829,8 +914,13 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
     }
 
-    /** Ändrar medievolymen ett steg och spelar telefonens volymljud. */
+    /** Ändrar medievolymen ett steg och spelar telefonens volymljud (under samtal: samtalsvolymen). */
     fun volume(up: Boolean) {
+        if (callState == android.telephony.TelephonyManager.CALL_STATE_OFFHOOK) {
+            audio.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL,
+                if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            return
+        }
         RemoteLink.report("Volym ${if (up) "upp" else "ner"}: ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}/${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}")
         audio.adjustStreamVolume(
             AudioManager.STREAM_MUSIC,

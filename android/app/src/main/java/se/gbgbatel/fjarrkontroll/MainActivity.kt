@@ -273,6 +273,7 @@ fun App() {
         }
 
         // ---- Förbjudna tider ----
+        item { CallCard(link.prefs) }
         item { VoiceCard(link.prefs) }
         item { QuietCard(link.prefs) }
 
@@ -1018,6 +1019,31 @@ fun VoiceCard(prefs: AppPrefs) {
                     }
                 }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Fler röster") }
             }
+        }
+    }
+}
+
+
+/** Samtal: svara med play-knappen och läs upp vem som ringer. Kräver några tillstånd en gång. */
+@Composable
+fun CallCard(prefs: AppPrefs) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val perms = arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS,
+        Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CONTACTS)
+    fun missing() = perms.filter { ctx.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+    var miss by remember { mutableStateOf(missing()) }
+    var answer by remember { mutableStateOf(prefs.callAnswer) }
+    var speak by remember { mutableStateOf(prefs.callSpeak) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { miss = missing() }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Samtal", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            SwitchRow("Svara med play-knappen (långt tryck avvisar eller lägger på)", answer) { answer = it; prefs.callAnswer = it }
+            SwitchRow("Läs upp vem som ringer", speak) { speak = it; prefs.callSpeak = it }
+            if (miss.isNotEmpty()) {
+                Text("Android behöver ditt tillstånd för att appen ska kunna svara och se vem som ringer.", fontSize = 14.sp)
+                Button(onClick = { launcher.launch(perms) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Ge tillstånd") }
+            } else Text("Tillstånd finns.", fontSize = 14.sp)
         }
     }
 }
