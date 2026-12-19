@@ -31,19 +31,54 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     private var ttsReady = false
     private lateinit var tts: TextToSpeech
 
+    private val waiters = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Unit>>()
+    private var utterNo = 0
+    private var appliedVoice: String? = "?"
+    private var appliedRate = -1f
+
+    private val ttsListener = object : android.speech.tts.UtteranceProgressListener() {
+        override fun onStart(id: String?) { DebugLog.log("Tal: start $id") }
+        override fun onDone(id: String?) { DebugLog.log("Tal: klart $id"); id?.let { waiters.remove(it)?.complete(Unit) } }
+        @Deprecated("Deprecated in Java") override fun onError(id: String?) { onError(id, -1) }
+        override fun onError(id: String?, errorCode: Int) { DebugLog.log("Tal: FEL $id kod=$errorCode"); id?.let { waiters.remove(it)?.complete(Unit) } }
+    }
+
     init {
         tts = TextToSpeech(ctx) { st ->
             if (st == TextToSpeech.SUCCESS) {
                 tts.language = Locale("sv", "SE")
-                applyTts(tts, prefs)
+                tts.setOnUtteranceProgressListener(ttsListener)
                 ttsReady = true
-            }
+                DebugLog.log("Talsyntes klar (motor ${tts.defaultEngine}, vald röst ${prefs.ttsVoice ?: "standard"})")
+            } else DebugLog.log("Talsyntesen startade inte, status $st")
         }
     }
-    /** Läser in vald röst och hastighet före varje uppläsning, så ändringar i appen gäller direkt. */
-    private fun sayTts(text: String, mode: Int, params: android.os.Bundle?, id: String) {
-        applyTts(tts, prefs)
-        tts.speak(text, mode, params, id)
+
+    /** Sätter vald röst och hastighet, men bara när något ändrats (att byta röst före varje uppläsning kan göra att första stycket uteblir). */
+    private fun applyIfChanged() {
+        try {
+            val v = prefs.ttsVoice; val r = prefs.ttsRate.coerceIn(0.5f, 1.6f)
+            if (v != appliedVoice) {
+                if (v != null) tts.voices?.firstOrNull { it.name == v }?.let { tts.voice = it }
+                else tts.language = Locale("sv", "SE")
+                appliedVoice = v
+            }
+            if (r != appliedRate) { tts.setSpeechRate(r); appliedRate = r }
+        } catch (e: Exception) { DebugLog.log("Röstinställning misslyckades: ${e.message}") }
+    }
+
+    /** Läser upp. Svarar motorn med fel provar vi en gång till med telefonens standardröst. Returnerar TextToSpeech.SUCCESS eller ERROR. */
+    private fun sayTts(text: String, mode: Int, params: android.os.Bundle?, id: String): Int {
+        applyIfChanged()
+        var r = tts.speak(text, mode, params, id)
+        DebugLog.log("Tal: '$id' \"${text.take(40)}\" -> $r")
+        if (r != TextToSpeech.SUCCESS && prefs.ttsVoice != null) {
+            DebugLog.log("Tal: provar telefonens standardröst")
+            prefs.ttsVoice = null; appliedVoice = "?"; applyIfChanged()
+            r = tts.speak(text, mode, params, id)
+            DebugLog.log("Tal: '$id' (standardröst) -> $r")
+        }
+        return r
     }
     private val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
     private val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -658,13 +693,19 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     /** true när Spotify spelar något annat än innan (alltså den nya spellistan). */
     private suspend fun waitStarted(oldTitle: String?, ms: Long): Boolean {
         val end = System.currentTimeMillis() + ms
+        var playingSince = 0L
         while (System.currentTimeMillis() < end) {
             delay(400)
             val c = controllerFor(SPOTIFY)
             if (isPlaying(c)) {
                 val t = title(c)
                 if (oldTitle == null || (t != null && t != oldTitle)) return true
-            }
+                // Samma titel som förut (spellistan fortsätter på samma låt): det räcker att det spelat en stund,
+                // annars provas nästa sätt, som kan stänga av igen.
+                val now = System.currentTimeMillis()
+                if (playingSince == 0L) playingSince = now
+                if (now - playingSince >= 1500) return true
+            } else playingSince = 0L
         }
         return false
     }
@@ -721,20 +762,16 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (waited > 0) { DebugLog.log("Väntade ${waited} ms på att uppläsningen skulle bli klar"); delay(500) }
     }
 
-    @Volatile private var speakDone: kotlinx.coroutines.CompletableDeferred<Unit>? = null
-
-    /** Läser upp texten och väntar tills rösten är klar (högst 15 s). */
-    private suspend fun speakAndWait(text: String) {
-        if (!prefs.speech || !ttsReady || text.isBlank()) return
+    /** Läser upp texten och väntar tills rösten är klar. Returnerar false om det inte gick att tala. */
+    private suspend fun speakAndWait(text: String): Boolean {
+        if (!prefs.speech || !ttsReady || text.isBlank()) return false
+        val id = "fkwait${++utterNo}"
         val d = kotlinx.coroutines.CompletableDeferred<Unit>()
-        speakDone = d
-        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { if (id == "fkwait") d.complete(Unit) }
-            @Deprecated("Deprecated in Java") override fun onError(id: String?) { if (id == "fkwait") d.complete(Unit) }
-        })
-        sayTts(text, TextToSpeech.QUEUE_FLUSH, null, "fkwait")
-        kotlinx.coroutines.withTimeoutOrNull(15_000) { d.await() }
+        waiters[id] = d
+        if (sayTts(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) { waiters.remove(id); return false }
+        val maxMs = (4000L + text.length * 90L).coerceAtMost(15_000L)
+        if (kotlinx.coroutines.withTimeoutOrNull(maxMs) { d.await() } == null) { waiters.remove(id); DebugLog.log("Tal: ingen färdigsignal efter $maxMs ms") }
+        return true
     }
 
     private suspend fun announceTitle(pkg: String) {
@@ -748,8 +785,8 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                 if (prefs.speech && ttsReady) {
                     val wasPlaying = isPlaying(c)
                     if (wasPlaying) { c?.transportControls?.pause(); delay(300) }
-                    speakAndWait(t)
-                    if (wasPlaying) { delay(600); controllerFor(pkg)?.transportControls?.play() }
+                    try { speakAndWait(t) }
+                    finally { if (wasPlaying) { delay(500); controllerFor(pkg)?.transportControls?.play() } }
                 }
                 break
             }
