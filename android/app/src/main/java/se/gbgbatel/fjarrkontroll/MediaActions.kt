@@ -783,10 +783,23 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             val t = title(c)
             if (!t.isNullOrBlank()) {
                 if (prefs.speech && ttsReady) {
-                    val wasPlaying = isPlaying(c)
-                    if (wasPlaying) { c?.transportControls?.pause(); delay(300) }
-                    try { speakAndWait(t) }
-                    finally { if (wasPlaying) { delay(500); controllerFor(pkg)?.transportControls?.play() } }
+                    if (pkg == SPOTIFY) {
+                        // Musik pausas inte av oss (det blev "på, av, på" i Spotify). Titeln läses med ljudfokus så att
+                        // Spotify själv sänker ljudet medan rösten pratar.
+                        val req = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                            .setAudioAttributes(android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                            .build()
+                        audio.requestAudioFocus(req)
+                        try { speakAndWait(t) } finally { delay(300); audio.abandonAudioFocusRequest(req) }
+                    } else {
+                        // Berättarröst (t.ex. Storytel): pausa medan titeln läses och starta igen efter en kort paus.
+                        val wasPlaying = isPlaying(c)
+                        if (wasPlaying) { c?.transportControls?.pause(); delay(300) }
+                        try { speakAndWait(t) }
+                        finally { if (wasPlaying) { delay(500); controllerFor(pkg)?.transportControls?.play() } }
+                    }
                 }
                 break
             }
