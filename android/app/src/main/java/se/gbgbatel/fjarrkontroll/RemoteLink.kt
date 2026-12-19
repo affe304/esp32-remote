@@ -291,7 +291,18 @@ object RemoteLink {
             if (!connected) report("Väntar på ${dev.name ?: "fjärrkontrollen"} (tryck på en knapp för att väcka den)…")
             try {
                 ble.connect(dev)
-                try { ble.enableEvents() } catch (e: Throwable) { last = e }
+                // Utan prenumeration på knapphändelser kommer inga knapptryck fram. Provar två gånger och kopplar annars ner
+                // och försöker om, i stället för att visa "Ansluten" fast knapparna är döda.
+                var evErr: Throwable? = null
+                for (attempt in 0 until 2) {
+                    try { ble.enableEvents(); evErr = null; break } catch (e: Throwable) { evErr = e; kotlinx.coroutines.delay(600) }
+                }
+                if (evErr != null && evErr.message?.contains("Firmware") != true) {
+                    DebugLog.log("Kunde inte slå på knapphändelser: ${evErr.message}")
+                    ble.close(); connected = false
+                    throw evErr
+                }
+                evErr?.let { last = it }
                 connected = true
                 if (prefs.remoteAddr == null || prefs.remoteAddr == dev.address) {
                     prefs.remoteAddr = dev.address

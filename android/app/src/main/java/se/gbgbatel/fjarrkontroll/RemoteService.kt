@@ -29,6 +29,22 @@ class RemoteService : Service() {
     override fun onCreate() {
         super.onCreate()
         RemoteLink.init(this)
+        // Slås Bluetooth av och på får appen ingen tydlig frånkoppling, och då ser anslutningen "Ansluten" ut fast
+        // inga knapptryck kommer fram. Därför rensas anslutningen när Bluetooth stängs av, och sedan ansluts den på nytt.
+        try {
+            registerReceiver(object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    val st = i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)
+                    if (st == android.bluetooth.BluetoothAdapter.STATE_TURNING_OFF || st == android.bluetooth.BluetoothAdapter.STATE_OFF) {
+                        RemoteLink.ble.close(); RemoteLink.connected = false
+                        RemoteLink.report("Bluetooth är avstängt. Ansluter igen när det slås på.")
+                    } else if (st == android.bluetooth.BluetoothAdapter.STATE_ON) {
+                        RemoteLink.ble.close(); RemoteLink.connected = false
+                        RemoteLink.report("Bluetooth är på igen. Ansluter…")
+                    }
+                }
+            }, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED))
+        } catch (e: Exception) { RemoteLink.report("Kunde inte lyssna på Bluetooth: ${e.message}", true) }
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel("remote", "Fjärrkontroll", NotificationManager.IMPORTANCE_LOW)
