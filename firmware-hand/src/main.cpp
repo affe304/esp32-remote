@@ -164,16 +164,19 @@ void goToSleep(bool quiet);   // definieras längre ner
 void vibrate(uint16_t ms);
 // Provknappen i appen vibrerar även när batteriskyddet annars stänger av vibratorn (bara över kritisk nivå).
 static void vibTest();
+static uint32_t lastLoadMs = 0;   // senaste vibration/pip: spänningen hoppar då och får inte tolkas som laddning
 bool    vibOn  = true;   // vibrator av/på, ställs från appen
 uint8_t vibStr = 100;    // styrka i procent (30–100), PWM på transistorn
 uint8_t vibMs  = 35;     // längd på ett kort tryck i ms (10–150). Långt tryck blir 4 gånger så långt.
 void vibrate(uint16_t ms) {
 #if VIBRATE
   if (!vibOn || battNoVib) return;
+  lastLoadMs = millis();
   uint32_t len = (uint32_t)ms * vibMs / 35;
   ledcWrite(PIN_VIB, (uint32_t)255 * vibStr / 100);
   delay(len);
   ledcWrite(PIN_VIB, 0);
+  lastLoadMs = millis();
 #endif
 }
 void beep(uint16_t freq, uint16_t ms) {
@@ -213,17 +216,31 @@ int batteryPercent() {
   return 100;
 }
 
-// Laddning kan inte läsas direkt från laddkretsen. När USB ansluts hoppar batterispänningen upp
-// (laddström), och när den dras ur faller den tillbaka: ett steg på minst 40 mV på 10 s avgör.
+// Laddning kan inte läsas direkt från laddkretsen. Två sätt kombineras:
+// 1) USB mot dator/hubb syns som USB-ström (SOF) -> alltid "laddar".
+// 2) Nätadapter ger ingen USB-signal: då avgör ett steg i batterispänningen (laddström höjer den,
+//    urkoppling sänker den). Förra värdet och läget sparas över djupsömn, så en laddare som
+//    kopplats in medan kontrollen sov upptäcks vid nästa väckning.
+RTC_DATA_ATTR int mvRtc = 0;
+RTC_DATA_ATTR bool chgRtc = false;
+#define CHG_STEP_MV 25
 static bool charging = false;
+static bool chgInit = false;
+static bool usbWas = false;
 static uint32_t lastChgCheck = 0;
 void updateCharging(uint32_t now) {
   if (lastChgCheck != 0 && now - lastChgCheck < 10000) return;
   int mv = batteryMv();
-  if (lastMv != 0) {
-    if (mv - lastMv >= 40) charging = true;
-    else if (lastMv - mv >= 40) charging = false;
+  if (!chgInit) { chgInit = true; charging = chgRtc; if (lastMv == 0) lastMv = mvRtc; }
+  bool usb = HWCDC::isPlugged();
+  if (usb) charging = true;
+  else if (usbWas) charging = false;           // USB drogs ur
+  else if (lastMv != 0 && (lastLoadMs == 0 || now - lastLoadMs > 15000)) {
+    if (mv - lastMv >= CHG_STEP_MV) charging = true;
+    else if (lastMv - mv >= CHG_STEP_MV) charging = false;
   }
+  usbWas = usb;
+  mvRtc = mv; chgRtc = charging;
   lastMv = mv; lastChgCheck = now ? now : 1;
   // Batteriskydd (mv under 1000 = inget batteri inkopplat, t.ex. bara USB)
   static uint8_t critHits = 0;
