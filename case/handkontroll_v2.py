@@ -190,6 +190,9 @@ def tower_r(y):
     return 3.0 if (MINDRE or y <= 0) else 3.5
 
 
+USB_DZ, USB_W, USB_H = 1.5, 11.0, 5.6     # USB-C-öppning: höjdskifte, bredd, höjd (mm)
+
+
 def make_base():
     base = shaped_slab(OUTER, 0.0, LID_Z, ch_bot=BASE_CH, ch_top=REVEAL)   # 45° fas mot bädden (inget överhäng), halva skuggspåret upptill
     base = base.cut(extrude_poly(INNER, LID_Z, FLOOR))
@@ -226,7 +229,8 @@ def make_base():
     base = base.union(cyl(*vb, 6.2, 1.5, FLOOR).cut(cyl(*vb, 5.3, 2, FLOOR)))
     # USB-C-öppning i nedre gaveln (XIAO platt på kortet: USB-mitt ca 2,6 mm över kortet)
     usb_z = BOARD_Z + BOARD_T + 1.0 + 1.6   # XIAO lödd platt mot kortet (ingen plastlist)
-    slot = cq.Workplane("XZ").workplane(offset=-END_Y - 2.0).center(0, usb_z).slot2D(12.5, 7.0, 0).extrude(WALL + 6)
+    # Uppmätt på utskriven låda: kontakten sitter 1,5 mm högre än modellen (XIAO ligger på lödtenn). Öppningen 11,0 x 5,6 (förut 12,5 x 7,0).
+    slot = cq.Workplane("XZ").workplane(offset=-END_Y - 2.0).center(0, usb_z + USB_DZ).slot2D(USB_W, USB_H, 0).extrude(WALL + 6)
     base = base.cut(slot)
     # Snäppspår runt hela insidan av väggen (lockets vulst klickar i här)
     base = base.cut(extrude_poly(INNER.buffer(GROOVE_D).difference(INNER.buffer(-0.5)), GROOVE_Z1 - GROOVE_Z0, GROOVE_Z0))
@@ -268,7 +272,7 @@ def antenna_cuts():
 
 
 def usb_top_z():
-    return BOARD_Z + BOARD_T + 1.0 + 1.6 + 3.5      # USB-hålets överkant
+    return BOARD_Z + BOARD_T + 1.0 + 1.6 + USB_DZ + USB_H / 2   # USB-hålets överkant
 
 
 def make_lid():
