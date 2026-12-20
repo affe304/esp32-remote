@@ -155,12 +155,18 @@ const uint16_t USAGE_NEXT = 0x00B5, USAGE_PREV = 0x00B6;
 // =============================================================
 
 // ---------- Återkoppling ----------
+// Skydd mot urladdat batteri: motorn och radion drar så mycket att spänningen brister (brown-out) och kontrollen startar
+// om i en slinga med tokig vibrator. Under NOVIB_MV vibrerar den inte, under CRIT_MV somnar den utan ljud eller vibration.
+#define NOVIB_MV 3500
+#define CRIT_MV  3350
+static bool battNoVib = false;
+void goToSleep(bool quiet);   // definieras längre ner
 bool    vibOn  = true;   // vibrator av/på, ställs från appen
 uint8_t vibStr = 100;    // styrka i procent (30–100), PWM på transistorn
 uint8_t vibMs  = 35;     // längd på ett kort tryck i ms (10–150). Långt tryck blir 4 gånger så långt.
 void vibrate(uint16_t ms) {
 #if VIBRATE
-  if (!vibOn) return;
+  if (!vibOn || battNoVib) return;
   uint32_t len = (uint32_t)ms * vibMs / 35;
   ledcWrite(PIN_VIB, (uint32_t)255 * vibStr / 100);
   delay(len);
@@ -210,6 +216,13 @@ void updateCharging(uint32_t now) {
     else if (lastMv - mv >= 40) charging = false;
   }
   lastMv = mv; lastChgCheck = now ? now : 1;
+  // Batteriskydd (mv under 1000 = inget batteri inkopplat, t.ex. bara USB)
+  static uint8_t critHits = 0;
+  if (mv > 1000) {
+    battNoVib = mv < NOVIB_MV && !charging;
+    if (mv < CRIT_MV && !charging) { if (++critHits >= 2) { beep(600, 250); goToSleep(true); } }
+    else critHits = 0;
+  }
 }
 
 // ---------- BLE HID ----------
@@ -534,6 +547,15 @@ void setup() {
   loadConfig();                                // vibrationsinställningarna behövs redan vid väckning
   pinMode(PIN_BUZZ, OUTPUT);
   analogReadResolution(12);
+
+  // Batteriskydd direkt vid start: är batteriet nästan tomt, eller startade vi om på grund av spänningsfall, gör vi
+  // ingenting (ingen vibration, ingen radio) utan somnar igen. Då bryts omstartsslingan och batteriet skonas.
+  {
+    int mv0 = batteryMv();
+    bool brown = esp_reset_reason() == ESP_RST_BROWNOUT;
+    if (mv0 > 1000 && (mv0 < CRIT_MV || (brown && mv0 < NOVIB_MV + 100))) goToSleep(true);
+    battNoVib = mv0 > 1000 && mv0 < NOVIB_MV;
+  }
 
   // Vilken knapp väckte oss?
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) {
