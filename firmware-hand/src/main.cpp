@@ -157,10 +157,13 @@ const uint16_t USAGE_NEXT = 0x00B5, USAGE_PREV = 0x00B6;
 // ---------- Återkoppling ----------
 // Skydd mot urladdat batteri: motorn och radion drar så mycket att spänningen brister (brown-out) och kontrollen startar
 // om i en slinga med tokig vibrator. Under NOVIB_MV vibrerar den inte, under CRIT_MV somnar den utan ljud eller vibration.
-#define NOVIB_MV 3500
-#define CRIT_MV  3350
+#define NOVIB_MV 3400
+#define CRIT_MV  3300
 static bool battNoVib = false;
 void goToSleep(bool quiet);   // definieras längre ner
+void vibrate(uint16_t ms);
+// Provknappen i appen vibrerar även när batteriskyddet annars stänger av vibratorn (bara över kritisk nivå).
+static void vibTest();
 bool    vibOn  = true;   // vibrator av/på, ställs från appen
 uint8_t vibStr = 100;    // styrka i procent (30–100), PWM på transistorn
 uint8_t vibMs  = 35;     // längd på ett kort tryck i ms (10–150). Långt tryck blir 4 gånger så långt.
@@ -177,6 +180,13 @@ void beep(uint16_t freq, uint16_t ms) {
 #if BEEP
   tone(PIN_BUZZ, freq, ms); delay(ms);
 #endif
+}
+static int lastMv = 0;   // sätts av updateCharging (0 = inte mätt än)
+static void vibTest() {
+  bool saved = battNoVib;
+  if (lastMv == 0 || lastMv >= CRIT_MV) battNoVib = false;
+  vibrate(35); delay(250); vibrate(140);
+  battNoVib = saved;
 }
 void feedbackPress()     { vibrate(35); }
 void feedbackLong()      { vibrate(140); }
@@ -206,7 +216,6 @@ int batteryPercent() {
 // Laddning kan inte läsas direkt från laddkretsen. När USB ansluts hoppar batterispänningen upp
 // (laddström), och när den dras ur faller den tillbaka: ett steg på minst 40 mV på 10 s avgör.
 static bool charging = false;
-static int lastMv = 0;
 static uint32_t lastChgCheck = 0;
 void updateCharging(uint32_t now) {
   if (lastChgCheck != 0 && now - lastChgCheck < 10000) return;
@@ -484,10 +493,10 @@ void processCommands() {
         vibMs  = constrain(cmd.substring(c + 1).toInt(), 10, 150);
         prefs.putUChar("vib", vibOn ? 1 : 0); prefs.putUChar("vibstr", vibStr); prefs.putUChar("vibms", vibMs);
         saveConfig();
-        vibrate(35); delay(250); vibrate(140);   // prova: kort och långt
+        vibTest();   // prova: kort och långt
       }
     } else if (cmd == "VIBTEST") {
-      vibrate(35); delay(250); vibrate(140);
+      vibTest();
     } else if (cmd == "BATFULL") {          // batteriet är fulladdat (4,20 V): kalibrera mätningen
       batScale = 1.0f;
       int raw = batteryMv();
