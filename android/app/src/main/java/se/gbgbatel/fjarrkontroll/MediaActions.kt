@@ -467,8 +467,10 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         if (nu.get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER && nu.get(java.util.Calendar.DAY_OF_MONTH) == 24 && minuter in (17 * 60 + 30) until (18 * 60 + 30)) {
             tomtePress++
             val km = 30 - (tomtePress - 1) * 4          // för varje knapptryck är han fyra kilometer närmare
+            val plats = listOf("Vallda", "Kullavik", "Särö", "Amundön")   // längs kusten norrut från Onsala
             say(when {
                 tomtePress == 1 -> "Tomten flyger från Onsala på väg mot Näset. Ankomst ungefär klockan arton och trettio."
+                tomtePress - 2 < plats.size -> "Nu flyger tomten ${if (tomtePress == 2) "över" else "förbi"} ${plats[tomtePress - 2]}, ungefär $km kilometer från Näset."
                 km >= 4 -> "Tomten kommer närmare. Nu är han ungefär $km kilometer från Näset."
                 km >= 1 -> "Tomten är nästan framme, bara ett par kilometer kvar!"
                 else -> "Tomten är alldeles intill. Titta upp, nu är han här!"
