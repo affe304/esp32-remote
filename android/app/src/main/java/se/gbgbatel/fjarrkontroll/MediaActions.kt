@@ -458,23 +458,26 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     /** Säger vilket flygplan som är närmast ovanför (eller i närheten). Plats från telefonen, flygdata från adsb.lol. */
-    private var tomtePress = 0
     suspend fun planeOverhead() {
         fun say(t: String) { RemoteLink.report(t); if (ttsReady) sayTts(t, TextToSpeech.QUEUE_FLUSH, null, "fkplane") }
         // Julafton 17.30–18.30: tomten är ute och flyger
         val nu = java.util.Calendar.getInstance()
         val minuter = nu.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nu.get(java.util.Calendar.MINUTE)
         if (nu.get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER && nu.get(java.util.Calendar.DAY_OF_MONTH) == 24 && minuter in (17 * 60 + 30) until (18 * 60 + 30)) {
-            tomtePress++
-            val km = 30 - (tomtePress - 1) * 4          // för varje knapptryck är han fyra kilometer närmare
-            val plats = listOf("Vallda", "Kullavik", "Särö", "Amundön")   // längs kusten norrut från Onsala
-            say(when {
-                tomtePress == 1 -> "Tomten flyger från Onsala på väg mot Näset. Ankomst ungefär klockan arton och trettio."
-                tomtePress - 2 < plats.size -> "Nu flyger tomten ${if (tomtePress == 2) "över" else "förbi"} ${plats[tomtePress - 2]}, ungefär $km kilometer från Näset."
-                km >= 4 -> "Tomten kommer närmare. Nu är han ungefär $km kilometer från Näset."
-                km >= 1 -> "Tomten är nästan framme, bara ett par kilometer kvar!"
+            // Läget bestäms av klockan: 17.30 vid Onsala, 18.30 framme vid Näset
+            val kvar = (18 * 60 + 30) - minuter                       // minuter kvar
+            val fram = (minuter - (17 * 60 + 30)) / 60.0               // 0.0 .. 1.0
+            val km = Math.round(30 * (1 - fram)).toInt().coerceAtLeast(1)
+            val lage = when {
+                fram < 0.10 -> "Tomten har precis lyft från Onsala"
+                fram < 0.30 -> "Tomten flyger just nu över Vallda"
+                fram < 0.50 -> "Tomten flyger just nu över Kullavik"
+                fram < 0.65 -> "Tomten flyger just nu förbi Särö"
+                fram < 0.80 -> "Tomten flyger just nu förbi Amundön"
+                fram < 0.95 -> "Tomten är nära nu"
                 else -> "Tomten är alldeles intill. Titta upp, nu är han här!"
-            })
+            }
+            say(if (fram >= 0.95) lage else "$lage, ungefär $km kilometer från Näset. Ankomst om $kvar ${if (kvar == 1) "minut" else "minuter"}, ungefär klockan arton och trettio.")
             return
         }
         val loc = myLocation()
