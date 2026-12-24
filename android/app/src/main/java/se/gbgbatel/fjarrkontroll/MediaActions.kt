@@ -477,7 +477,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                 fram < 0.95 -> "Tomten är nära nu"
                 else -> if (kvar <= 0) "Tomten är framme vid Näset. Titta upp, han är här!" else "Tomten är alldeles intill. Titta upp, nu är han här!"
             }
-            say(if (fram >= 0.95) lage else "$lage, ungefär $km kilometer från Näset. Ankomst om $kvar ${if (kvar == 1) "minut" else "minuter"}, ungefär klockan arton och tjugofem.")
+            say(if (fram >= 0.95) lage else "Tomten är lite försenad. $lage, ungefär $km kilometer från Näset. Ankomst om $kvar ${if (kvar == 1) "minut" else "minuter"}, ungefär klockan arton och tjugofem.")
             return
         }
         val loc = myLocation()
