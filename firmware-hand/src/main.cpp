@@ -161,16 +161,16 @@ const uint16_t USAGE_NEXT = 0x00B5, USAGE_PREV = 0x00B6;
 #define CRIT_MV  3300
 static bool battNoVib = false;
 void goToSleep(bool quiet);   // definieras längre ner
-void vibrate(uint16_t ms);
+void vibrate(uint16_t ms, bool force = false);   // force = system-vibration (av/på/väckning), går även om vibratorn är avstängd i appen
 // Provknappen i appen vibrerar även när batteriskyddet annars stänger av vibratorn (bara över kritisk nivå).
 static void vibTest();
 static uint32_t lastLoadMs = 0;   // senaste vibration/pip: spänningen hoppar då och får inte tolkas som laddning
 bool    vibOn  = true;   // vibrator av/på, ställs från appen
 uint8_t vibStr = 100;    // styrka i procent (30–100), PWM på transistorn
 uint8_t vibMs  = 35;     // längd på ett kort tryck i ms (10–150). Långt tryck blir 4 gånger så långt.
-void vibrate(uint16_t ms) {
+void vibrate(uint16_t ms, bool force) {
 #if VIBRATE
-  if (!vibOn || battNoVib) return;
+  if ((!vibOn && !force) || battNoVib) return;
   lastLoadMs = millis();
   uint32_t len = (uint32_t)ms * vibMs / 35;
   ledcWrite(PIN_VIB, (uint32_t)255 * vibStr / 100);
@@ -619,10 +619,10 @@ void setup() {
     manualOff = false;
     for (int i = 0; i < NUM_BTN; i++) if (isDown(i)) { pressed[i] = true; ignorePress[i] = longDone[i] = true; }
     pendingWake = -1;
-    vibrate(120); beep(1800, 60); delay(60); beep(2400, 60);
+    vibrate(120, true); beep(1800, 60); delay(60); beep(2400, 60);
   }
   // Väckningstrycket ska bara väcka, inte utföra knappens funktion: ignorera knappen tills den släpps
-  if (pendingWake >= 0) feedbackPress();
+  if (pendingWake >= 0) vibrate(35, true);   // väckning: alltid en kort vibration
   for (int i = 0; i < NUM_BTN; i++)
     if (i == pendingWake || isDown(i)) { pressed[i] = true; ignorePress[i] = longDone[i] = true; }
   pendingWake = -1;
@@ -704,7 +704,7 @@ void loop() {
     } else if (down && pressed[i] && !longDone[i] && now - pressedAt[i] >= LONG_MS) {
       longDone[i] = true;
       lastActivity = now;
-      if (i == pendingWake && !wakeDecided) { feedbackLong(); wakeDecided = true; wakeLong = true; }
+      if (i == pendingWake && !wakeDecided) { vibrate(140, true); wakeDecided = true; wakeLong = true; }
       else if (!ignorePress[i]) { feedbackLong(); doLong(i); }
     }
   }
@@ -720,7 +720,7 @@ void loop() {
     lastActivity = now;
     if (now - chordAt >= 1500) {
       manualOff = true;
-      vibrate(200);
+      vibrate(200, true);
       for (uint32_t t = millis(); millis() - t < 5000;) {      // vänta tills knapparna släppts, annars väcks den direkt
         bool any = false;
         for (int k = 0; k < NUM_BTN; k++) any |= isDown(k);
