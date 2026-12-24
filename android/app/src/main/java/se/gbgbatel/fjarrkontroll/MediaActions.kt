@@ -460,6 +460,13 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     /** Säger vilket flygplan som är närmast ovanför (eller i närheten). Plats från telefonen, flygdata från adsb.lol. */
     suspend fun planeOverhead() {
         fun say(t: String) { RemoteLink.report(t); if (ttsReady) sayTts(t, TextToSpeech.QUEUE_FLUSH, null, "fkplane") }
+        // Julafton 17.30–18.00: tomten är ute och flyger
+        val nu = java.util.Calendar.getInstance()
+        val minuter = nu.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nu.get(java.util.Calendar.MINUTE)
+        if (nu.get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER && nu.get(java.util.Calendar.DAY_OF_MONTH) == 24 && minuter in (17 * 60 + 30) until (18 * 60)) {
+            say("Tomten flyger från Onsala på väg mot Näset.")
+            return
+        }
         val loc = myLocation()
         if (loc == null) { say("Jag vet inte var du är. Ge appen tillstånd att använda platsen."); return }
         say("Letar efter flygplan")
