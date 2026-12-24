@@ -464,7 +464,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         val nu = java.util.Calendar.getInstance()
         val minuter = nu.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nu.get(java.util.Calendar.MINUTE)
         if (nu.get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER && nu.get(java.util.Calendar.DAY_OF_MONTH) == 24 && minuter in (17 * 60 + 30) until (18 * 60)) {
-            say("Tomten flyger från Onsala på väg mot Näset. Ankomst ungefär klockan arton.")
+            say("Tomten flyger från Onsala på väg mot Näset. Ankomst ungefär klockan arton och trettio.")
             return
         }
         val loc = myLocation()
