@@ -464,9 +464,9 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         val nu = java.util.Calendar.getInstance()
         val minuter = nu.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nu.get(java.util.Calendar.MINUTE)
         if (nu.get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER && nu.get(java.util.Calendar.DAY_OF_MONTH) == 24 && minuter in (17 * 60 + 30) until (18 * 60 + 30)) {
-            // Läget bestäms av klockan: 17.30 vid Onsala, 18.20 framme vid Näset
-            val kvar = (18 * 60 + 20) - minuter                       // minuter kvar
-            val fram = (minuter - (17 * 60 + 30)) / 50.0               // 0.0 .. 1.0
+            // Läget bestäms av klockan: 17.30 vid Onsala, 18.25 framme vid Näset
+            val kvar = (18 * 60 + 25) - minuter                       // minuter kvar
+            val fram = (minuter - (17 * 60 + 30)) / 55.0               // 0.0 .. 1.0
             val km = Math.round(30 * (1 - fram.coerceAtMost(1.0))).toInt().coerceAtLeast(1)
             val lage = when {
                 fram < 0.10 -> "Tomten har precis lyft från Onsala"
@@ -477,7 +477,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                 fram < 0.95 -> "Tomten är nära nu"
                 else -> if (kvar <= 0) "Tomten är framme vid Näset. Titta upp, han är här!" else "Tomten är alldeles intill. Titta upp, nu är han här!"
             }
-            say(if (fram >= 0.95) lage else "$lage, ungefär $km kilometer från Näset. Ankomst om $kvar ${if (kvar == 1) "minut" else "minuter"}, ungefär klockan arton och tjugo.")
+            say(if (fram >= 0.95) lage else "$lage, ungefär $km kilometer från Näset. Ankomst om $kvar ${if (kvar == 1) "minut" else "minuter"}, ungefär klockan arton och tjugofem.")
             return
         }
         val loc = myLocation()
