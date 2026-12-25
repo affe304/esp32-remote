@@ -87,7 +87,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
 
     fun speak(text: String) {
         if (prefs.speech && ttsReady && text.isNotBlank()) {
-            sayTts(text, TextToSpeech.QUEUE_FLUSH, null, "fk")
+            sayTts(text, TextToSpeech.QUEUE_ADD, null, "fk")   // köa, så att en ny uppläsning inte klipper den förra
         }
     }
 
@@ -356,7 +356,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         val msg = "Telefonen $phone procent $phoneChg." +
             if (remote < 0) " Fjärrkontrollens batteri är inte känt ännu." else " Fjärrkontrollen $remote procent $remoteChg."
         RemoteLink.report(msg)
-        if (ttsReady) sayTts(msg, TextToSpeech.QUEUE_FLUSH, null, "fkbat")
+        if (ttsReady) sayTts(msg, TextToSpeech.QUEUE_ADD, null, "fkbat")
     }
 
     private fun toggleSleep(minutes: Int) {
@@ -459,7 +459,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
 
     /** Säger vilket flygplan som är närmast ovanför (eller i närheten). Plats från telefonen, flygdata från adsb.lol. */
     suspend fun planeOverhead() {
-        fun say(t: String) { RemoteLink.report(t); if (ttsReady) sayTts(t, TextToSpeech.QUEUE_FLUSH, null, "fkplane") }
+        fun say(t: String) { RemoteLink.report(t); if (ttsReady) sayTts(t, TextToSpeech.QUEUE_ADD, null, "fkplane") }
         // Julafton 17.30–18.30: tomten är ute och flyger
         val nu = java.util.Calendar.getInstance()
         val minuter = nu.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nu.get(java.util.Calendar.MINUTE)
@@ -711,6 +711,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         controllers().filter { it.packageName != pkg && isPlaying(it) }.forEach { it.transportControls.pause() }
         if (pkg != null) prefs.currentPkg = pkg
         speak(name)
+        waitTtsIdle()   // låt klockan/namnet läsas klart innan appen börjar spela, så att rösterna inte pratar i mun på varandra
 
         DebugLog.log("Öppna: namn=$name paket=$pkg länk=${intent?.data} spelaUri=$playUri")
         // Låst telefon: tänd och lås upp om det går utan PIN, annars spela i bakgrunden utan att öppna appen.
@@ -862,6 +863,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     /** Väntar tills vår egen röst har pratat klart (högst 20 s) och lägger till en kort paus. */
     private suspend fun waitTtsIdle() {
         if (!ttsReady) return
+        delay(150)   // ge uppläsningen tid att komma igång innan vi frågar om den pratar
         var waited = 0
         while (tts.isSpeaking && waited < 20_000) { delay(150); waited += 150 }
         if (waited > 0) { DebugLog.log("Väntade ${waited} ms på att uppläsningen skulle bli klar"); delay(500) }
@@ -873,7 +875,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         val id = "fkwait${++utterNo}"
         val d = kotlinx.coroutines.CompletableDeferred<Unit>()
         waiters[id] = d
-        if (sayTts(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) { waiters.remove(id); return false }
+        if (sayTts(text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) { waiters.remove(id); return false }
         val maxMs = (4000L + text.length * 90L).coerceAtMost(15_000L)
         if (kotlinx.coroutines.withTimeoutOrNull(maxMs) { d.await() } == null) { waiters.remove(id); DebugLog.log("Tal: ingen färdigsignal efter $maxMs ms") }
         return true
