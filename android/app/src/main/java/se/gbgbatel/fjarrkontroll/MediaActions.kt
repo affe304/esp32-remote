@@ -287,6 +287,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             ActionType.TIME -> speakTime()
             ActionType.BATTERY -> speakBattery()
             ActionType.PLANE -> RemoteLink.scope.launch { planeOverhead() }
+            ActionType.AIRPORT -> RemoteLink.scope.launch { airportAnnouncement() }
             ActionType.SLEEP -> toggleSleep(a.param.toIntOrNull() ?: 30)
             ActionType.SEEK_FWD -> seek((a.param.toIntOrNull() ?: 30) * 1000L)
             ActionType.SEEK_BACK -> seek(-(a.param.toIntOrNull() ?: 30) * 1000L)
@@ -455,6 +456,28 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         }
         if (sp.contains("lat")) return sp.getFloat("lat", 0f).toDouble() to sp.getFloat("lon", 0f).toDouble()
         return null
+    }
+
+
+    /** Flygplatsknappen: säkerhetsmeddelande först på svenska, sedan på engelska (läses även om uppläsning är av). */
+    suspend fun airportAnnouncement() {
+        if (!ttsReady) { RemoteLink.report("Talsyntesen är inte klar ännu", true); return }
+        val sv = "Säkerhetsinformation. Lämna aldrig ditt bagage obevakat. Obevakat bagage kan tas om hand av säkerhetspersonalen. " +
+            "Ha ditt boardingkort och ditt leg lätt tillgängliga. Följ personalens anvisningar. " +
+            "Om du ser något misstänkt, tala genast med flygplatspersonal eller ring ett ett två."
+        val en = "Security announcement. Never leave your baggage unattended. Unattended baggage may be removed by security staff. " +
+            "Keep your boarding pass and ID ready. Follow the instructions of the staff. " +
+            "If you notice anything suspicious, tell airport staff immediately or call one one two."
+        RemoteLink.report("Säkerhetsmeddelande: svenska, sedan engelska")
+        waitTtsIdle()
+        try {
+            speakAndWait(sv, force = true)
+            delay(400)
+            tts.language = Locale("en", "GB")
+            speakAndWait(en, force = true)
+        } finally {
+            appliedVoice = "?"; applyIfChanged()   // tillbaka till svenska/vald röst
+        }
     }
 
     /** Säger vilket flygplan som är närmast ovanför (eller i närheten). Plats från telefonen, flygdata från adsb.lol. */
@@ -870,13 +893,13 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     /** Läser upp texten och väntar tills rösten är klar. Returnerar false om det inte gick att tala. */
-    private suspend fun speakAndWait(text: String): Boolean {
-        if (!prefs.speech || !ttsReady || text.isBlank()) return false
+    private suspend fun speakAndWait(text: String, force: Boolean = false): Boolean {
+        if ((!prefs.speech && !force) || !ttsReady || text.isBlank()) return false
         val id = "fkwait${++utterNo}"
         val d = kotlinx.coroutines.CompletableDeferred<Unit>()
         waiters[id] = d
         if (sayTts(text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) { waiters.remove(id); return false }
-        val maxMs = (4000L + text.length * 90L).coerceAtMost(15_000L)
+        val maxMs = (4000L + text.length * 90L).coerceAtMost(if (force) 45_000L else 15_000L)
         if (kotlinx.coroutines.withTimeoutOrNull(maxMs) { d.await() } == null) { waiters.remove(id); DebugLog.log("Tal: ingen färdigsignal efter $maxMs ms") }
         return true
     }
