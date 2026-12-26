@@ -169,8 +169,11 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             return
         }
         if (!evt.startsWith("BAT ")) {
-            airportToggleOff = airportJob?.isActive == true   // andra tryck på flygplatsknappen stänger bara av
+            val airportOn = airportJob?.isActive == true
+            val talking = airportOn || planeJob?.isActive == true || (ttsReady && try { tts.isSpeaking } catch (e: Exception) { false })
+            airportToggleOff = airportOn   // andra tryck på flygplatsknappen stänger bara av
             interruptSpeech()
+            if (evt == "PLAY" && talking) { DebugLog.log("Play/paus stängde av rösten"); return }   // play/paus tystar rösten först
         }
         when {
             evt.startsWith("LONG ") -> longPress(evt.substring(5).trim())
