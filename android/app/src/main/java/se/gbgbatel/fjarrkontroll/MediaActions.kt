@@ -39,6 +39,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     private val ttsListener = object : android.speech.tts.UtteranceProgressListener() {
         override fun onStart(id: String?) { DebugLog.log("Tal: start $id") }
         override fun onDone(id: String?) { DebugLog.log("Tal: klart $id"); id?.let { waiters.remove(it)?.complete(Unit) } }
+        override fun onStop(id: String?, interrupted: Boolean) { DebugLog.log("Tal: avbruten $id"); id?.let { waiters.remove(it)?.complete(Unit) } }
         @Deprecated("Deprecated in Java") override fun onError(id: String?) { onError(id, -1) }
         override fun onError(id: String?, errorCode: Int) { DebugLog.log("Tal: FEL $id kod=$errorCode"); id?.let { waiters.remove(it)?.complete(Unit) } }
     }
@@ -136,6 +137,18 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             TextToSpeech.QUEUE_ADD, null, "fkqq")
     }
 
+    // Ny knapptryckning avbryter all pågående uppläsning, så att rösterna aldrig överlappar.
+    @Volatile private var epoch = 0
+    private var airportJob: Job? = null
+    private var planeJob: Job? = null
+    private var airportToggleOff = false
+
+    private fun interruptSpeech() {
+        epoch++
+        airportJob?.cancel(); planeJob?.cancel()
+        if (ttsReady) try { tts.stop() } catch (e: Exception) { DebugLog.log("tts.stop: ${e.message}") }
+    }
+
     suspend fun handle(evt: String) {
         if (handleCall(evt)) return
         if (!evt.startsWith("BAT ") && prefs.isQuietNow()) {
@@ -154,6 +167,10 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                 } else if (ttsReady) sayTts(prefs.quietMsg, TextToSpeech.QUEUE_FLUSH, null, "fkq")
             }
             return
+        }
+        if (!evt.startsWith("BAT ")) {
+            airportToggleOff = airportJob?.isActive == true   // andra tryck på flygplatsknappen stänger bara av
+            interruptSpeech()
         }
         when {
             evt.startsWith("LONG ") -> longPress(evt.substring(5).trim())
@@ -277,6 +294,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     suspend fun runAction(a: ButtonAction, who: String) {
+        val skipAirport = airportToggleOff; airportToggleOff = false
         when (a.type) {
             ActionType.APP ->
                 if (a.param == "com.google.android.apps.bard") voice("gemini")        // Gemini-knapp: starta direkt i pratläge
@@ -286,8 +304,8 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             ActionType.NOW_PLAYING -> nowPlaying()
             ActionType.TIME -> speakTime()
             ActionType.BATTERY -> speakBattery()
-            ActionType.PLANE -> RemoteLink.scope.launch { planeOverhead() }
-            ActionType.AIRPORT -> RemoteLink.scope.launch { airportAnnouncement() }
+            ActionType.PLANE -> { planeJob = RemoteLink.scope.launch { planeOverhead() } }
+            ActionType.AIRPORT -> { if (!skipAirport) airportJob = RemoteLink.scope.launch { airportAnnouncement() } }
             ActionType.SLEEP -> toggleSleep(a.param.toIntOrNull() ?: 30)
             ActionType.SEEK_FWD -> seek((a.param.toIntOrNull() ?: 30) * 1000L)
             ActionType.SEEK_BACK -> seek(-(a.param.toIntOrNull() ?: 30) * 1000L)
@@ -905,12 +923,14 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     private suspend fun announceTitle(pkg: String) {
+        val ep = epoch
         // Läs upp titeln när den finns. Spelar appen redan (t.ex. Storytels berättarröst) pausar vi den medan titeln läses
         // och startar den igen efter en kort paus, så att rösterna inte pratar i munnen på varandra.
         for (n in 0 until 10) {
             delay(500)
             val c = controllerFor(pkg)
             val t = title(c)
+            if (ep != epoch) return   // en ny knapp har tryckts: läs inte upp titeln
             if (!t.isNullOrBlank()) {
                 if (prefs.speech && ttsReady) {
                     if (pkg == SPOTIFY) {
