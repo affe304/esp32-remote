@@ -41,6 +41,12 @@ COLLAR_H, COLLAR_W = 0.0, 1.2           # inga kragar (de gav överhäng vid uts
 CAP_TOP = TOP_Z + COLLAR_H + 3.0
 POCKET = 4.0, 2.0                        # försänkning undertill i varje knapphatt: 4 x 4 mm, 2 mm djup (rum för switchens tapp)
 CLR = 0.35                               # radiellt spel hatt-hål
+# Skyddsram: en ring längs lockets kant som sticker upp 1 mm över knapptopparna, så att knapparna inte trycks in
+# (limmas i ett spår i locket; skrivs ut separat med tungan uppåt)
+RING_IN, RING_W = 2.0, 1.8               # ringens avstånd från lockets ytterkant och bredd
+RING_TOP = 1.0                           # ringen når så här mycket över knapptopparna
+TONGUE_W, TONGUE_H = 1.0, 0.6            # tunga på ringens undersida
+GROOVE_W, GROOVE_D = 1.2, 0.8            # spår i locket (0,1 mm spel per sida, 0,2 mm djupare)
 
 # Kortets kontur i modellens koordinater (Y uppåt)
 BOARD = sscale(pcb.BOARD, 1, -1, origin=(0, 0)).simplify(0.03)
@@ -275,7 +281,28 @@ def usb_top_z():
     return BOARD_Z + BOARD_T + 1.0 + 1.6 + USB_DZ + USB_H / 2   # USB-hålets överkant
 
 
-def make_lid():
+def _geoms(g):
+    return list(g.geoms) if hasattr(g, "geoms") else [g]
+
+
+def make_frame():
+    """Skyddsram i monterat läge (tungan nedåt i lockets spår)."""
+    top = CAP_TOP + RING_TOP
+    ring = None
+    for g in _geoms(OUTER.buffer(-RING_IN).difference(OUTER.buffer(-(RING_IN + RING_W)))):
+        b = extrude_poly(g, top - TOP_Z, TOP_Z)
+        ring = b if ring is None else ring.union(b)
+    try:
+        ring = ring.faces(">Z").edges().chamfer(0.4)
+    except Exception:
+        pass
+    off = (RING_W - TONGUE_W) / 2
+    for g in _geoms(OUTER.buffer(-(RING_IN + off)).difference(OUTER.buffer(-(RING_IN + off + TONGUE_W)))):
+        ring = ring.union(extrude_poly(g, TONGUE_H + 0.01, TOP_Z - TONGUE_H))
+    return ring
+
+
+def make_lid(groove=False):
     lid = shaped_slab(OUTER, LID_Z, TOP_Z, ch_top=LID_CH, ch_bot=REVEAL)   # 45° fas på lockkanten (ligger mot bädden vid utskrift)
     lip = extrude_poly(INNER.buffer(-LIP_GAP).difference(INNER.buffer(-LIP_IN)), LIP_H, LID_Z - LIP_H)
     for k, out in enumerate(BEAD):                     # vulst byggd i 0,2 mm-skikt: sned undersida, brantare ovansida
@@ -297,6 +324,9 @@ def make_lid():
         except Exception:
             pass
         lid = lid.union(c)
+    if groove:   # spår för skyddsramens tunga
+        for g in _geoms(OUTER.buffer(-(RING_IN + 0.3)).difference(OUTER.buffer(-(RING_IN + 0.3 + GROOVE_W)))):
+            lid = lid.cut(extrude_poly(g, GROOVE_D + 0.1, TOP_Z - GROOVE_D))
     # Knapphål
     for (key, shape, size, flange, sym) in CAPS:
         x, y = cap_center(key)
@@ -401,6 +431,19 @@ if __name__ == "__main__":
     flipped = lid.rotate((0, 0, 0), (1, 0, 0), 180)
     flipped = flipped.translate((0, 0, -flipped.val().BoundingBox().zmin))
     cq.exporters.export(flipped, f"{OUT}/lock_utskrift.stl", tolerance=0.05, angularTolerance=0.2)
+    if os.environ.get("FRAME", "1") == "1":
+        lid_r = make_lid(groove=True)
+        frame = make_frame()
+        cq.exporters.export(lid_r, f"{OUT}/lock_ram.stl", tolerance=0.05, angularTolerance=0.2)
+        fl = lid_r.rotate((0, 0, 0), (1, 0, 0), 180)
+        fl = fl.translate((0, 0, -fl.val().BoundingBox().zmin))
+        cq.exporters.export(fl, f"{OUT}/lock_ram_utskrift.stl", tolerance=0.05, angularTolerance=0.2)
+        cq.exporters.export(frame, f"{OUT}/skyddsram.stl", tolerance=0.05, angularTolerance=0.2)
+        fr = frame.rotate((0, 0, 0), (1, 0, 0), 180)
+        fr = fr.translate((0, 0, -fr.val().BoundingBox().zmin))
+        cq.exporters.export(fr, f"{OUT}/skyddsram_utskrift.stl", tolerance=0.05, angularTolerance=0.2)
+        ov = frame.intersect(lid_r)
+        print("Ram/lock överlapp (mm3):", round(ov.val().Volume(), 2) if ov.vals() else 0, " ramhöjd över lock:", round(CAP_TOP + RING_TOP - TOP_Z, 1))
     cq.exporters.export(make_board(), f"{OUT}/kretskort_3d.stl", tolerance=0.1, angularTolerance=0.3)
     for (key, shape, size, flange, sym) in CAPS:
         cq.exporters.export(make_cap(shape, size, flange, sym), f"{OUT}/knapp_{key.lower()}.stl", tolerance=0.03, angularTolerance=0.15)
