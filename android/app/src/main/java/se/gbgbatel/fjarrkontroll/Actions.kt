@@ -17,6 +17,7 @@ enum class ActionType(val title: String, val hint: String) {
     VOICE("Röstassistent", "Startar ChatGPT:s röstläge så att man kan prata fritt (annars Gemini/Google)"),
     PLANE("Flygplan över oss", "Säger vilket plan som är närmast ovanför (öppna flygdata, kräver internet och plats)"),
     AIRPORT("Flygplats: säkerhetsmeddelande", "Läser upp ett säkerhetsmeddelande på svenska och engelska"),
+    AUDIOBOOK("Ljudbok från telefonen", "Spelar en ljudbok (mp3, m4b m.fl.) som ligger på telefonen, minns var du slutade"),
     NONE("Ingenting", "Knappen gör inget"),
 }
 
@@ -48,6 +49,7 @@ data class ButtonAction(val type: ActionType, val param: String = "", val name: 
         ActionType.APP -> "App: ${if (param.isBlank()) "ingen vald" else appName(param)}"
         ActionType.LINK -> "Länk: ${name.ifBlank { param }}"
         ActionType.CALL -> "Ring: ${name.ifBlank { param }}"
+        ActionType.AUDIOBOOK -> "Ljudbok: ${name.ifBlank { "ingen vald" }}"
         ActionType.SLEEP -> "Sovtimer ${param.ifBlank { "30" }} min"
         ActionType.SEEK_FWD -> "Hoppa fram ${param.ifBlank { "30" }} s"
         ActionType.SEEK_BACK -> "Hoppa bak ${param.ifBlank { "30" }} s"
@@ -68,6 +70,7 @@ data class ButtonAction(val type: ActionType, val param: String = "", val name: 
             ActionType.BATTERY -> "Batteri"
             ActionType.PLANE -> "Flygplan"
             ActionType.AIRPORT -> "Flygplats"
+            ActionType.AUDIOBOOK -> "Ljudbok"
             ActionType.PLAY_PAUSE -> "Play/paus"
             ActionType.NEXT -> "Nasta"
             ActionType.PREV -> "Foregaende"

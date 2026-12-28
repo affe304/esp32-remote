@@ -134,6 +134,7 @@ fun App() {
     var linkFor by remember { mutableStateOf(-1) }
     var choiceFor by remember { mutableStateOf<Pair<Int, ActionType>?>(null) }
     var contactFor by remember { mutableStateOf(-1) }
+    var bookFor by remember { mutableStateOf(-1) }
     var speech by remember { mutableStateOf(link.prefs.speech) }
     var serviceOn by remember { mutableStateOf(link.prefs.serviceOn) }
     var autoConnect by remember { mutableStateOf(link.prefs.autoConnect) }
@@ -497,6 +498,18 @@ fun App() {
         }
     }
 
+    val bookLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val i = bookFor
+        bookFor = -1
+        if (i < 0 || uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        val list = uris.sortedBy { Audiobook.displayName(ctx, it).lowercase() }
+        for (u in list) try {
+            ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: Exception) { link.report("Kunde inte spara åtkomst till filen: ${e.message}", true) }
+        val title = Audiobook.cleanTitle(Audiobook.displayName(ctx, list[0])) + if (list.size > 1) " (${list.size} filer)" else ""
+        assign(i, ButtonAction(ActionType.AUDIOBOOK, Audiobook.serialize(list), title))
+    }
+
     if (typePickerFor >= 0) {
         val isLong = typePickerFor >= 5
         ActionTypePicker(
@@ -509,6 +522,7 @@ fun App() {
             when (type) {
                 ActionType.APP -> pickerFor = i
                 ActionType.LINK -> linkFor = i
+                ActionType.AUDIOBOOK -> { bookFor = i; bookLauncher.launch(arrayOf("audio/*", "application/octet-stream")) }
                 ActionType.SLEEP, ActionType.SEEK_FWD, ActionType.SEEK_BACK -> choiceFor = i to type
                 ActionType.CALL -> {
                     contactFor = i

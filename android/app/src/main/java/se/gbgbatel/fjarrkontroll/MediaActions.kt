@@ -303,6 +303,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
                 if (a.param == "com.google.android.apps.bard") voice("gemini")        // Gemini-knapp: starta direkt i pratläge
                 else if (a.param == "com.openai.chatgpt") voice("chatgpt")            // ChatGPT-knapp: röstläge, andra trycket stänger
                 else if (a.param.isBlank()) speak("$who har ingen app vald") else openAndPlay(a.param, null, appName(a.param))
+            ActionType.AUDIOBOOK -> audiobook(a)
             ActionType.LINK -> openLink(a)
             ActionType.NOW_PLAYING -> nowPlaying()
             ActionType.TIME -> speakTime()
@@ -351,7 +352,25 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         return "spotify:${m.groupValues[1]}:${m.groupValues[2]}"
     }
 
+    private suspend fun audiobook(a: ButtonAction) {
+        val (msg, start) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Audiobook.toggleBook(ctx, Audiobook.parse(a.param)) }
+        if (start) controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
+        speak(msg)
+        if (start) {
+            waitTtsIdle()
+            Audiobook.resume(ctx)
+        }
+    }
+
+    /** Ljudboken styr play/nästa/föregående bara när den är vald och ingen annan app spelar. */
+    private fun bookControls(): Boolean {
+        if (!Audiobook.owns) return false
+        if (controllers().any { isPlaying(it) }) { Audiobook.yield(); return false }
+        return Audiobook.isLoaded
+    }
+
     private fun nowPlaying() {
+        if (bookControls()) { speak(Audiobook.status(ctx)); return }
         val c = target()
         if (c == null) { speak("Inget spelas just nu"); return }
         val state = if (isPlaying(c)) "" else "Pausad. "
@@ -391,11 +410,13 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         sleepJob = RemoteLink.scope.launch {
             delay(minutes * 60_000L)
             controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
+            Audiobook.pause()
             sleepJob = null
         }
     }
 
     private fun seek(deltaMs: Long) {
+        if (bookControls()) { Audiobook.seekBy(deltaMs.toInt()); return }
         val c = target() ?: return
         val pos = c.playbackState?.position ?: return
         c.transportControls.seekTo((pos + deltaMs).coerceAtLeast(0))
@@ -407,6 +428,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             speak("Appen saknar behörighet att ringa"); return
         }
         speak("Ringer ${a.name.ifBlank { a.param }}")
+        Audiobook.pause()
         controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
         val uri = Uri.parse("tel:" + a.param.filter { it.isDigit() || it == '+' })
         try {
@@ -752,6 +774,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
             return
         }
 
+        Audiobook.yield()
         controllers().filter { it.packageName != pkg && isPlaying(it) }.forEach { it.transportControls.pause() }
         if (pkg != null) prefs.currentPkg = pkg
         speak(name)
@@ -1001,6 +1024,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
         controllerFor(prefs.currentPkg) ?: controllers().firstOrNull()
 
     fun playPause() {
+        if (bookControls()) { Audiobook.toggle(ctx); return }
         val c = target()
         when {
             c != null -> if (isPlaying(c)) c.transportControls.pause() else c.transportControls.play()
@@ -1010,6 +1034,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     fun skip(forward: Boolean) {
+        if (bookControls()) { Audiobook.seekBy(if (forward) 30_000 else -30_000); return }
         val c = target()
         val key = if (forward) KeyEvent.KEYCODE_MEDIA_NEXT else KeyEvent.KEYCODE_MEDIA_PREVIOUS
         when {
