@@ -100,6 +100,7 @@ class RemoteService : Service() {
                         lastSlot = slot
                         if (RemoteLink.prefs.quietQuarter && RemoteLink.prefs.isQuietNow()) RemoteLink.actions.announceQuarter()
                     }
+                    launch(kotlinx.coroutines.Dispatchers.IO) { Audiobook.autoSync(this@RemoteService) }
                     delay(20_000)
                 }
             }

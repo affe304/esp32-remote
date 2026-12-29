@@ -106,16 +106,17 @@ object Audiobook {
      * Returnerar titlarna på det som faktiskt är nytt. Körs på bakgrundstråd.
      */
     @Synchronized
-    fun addBooks(c: Context, title: String, uris: List<Uri>): List<String> {
+    fun addBooks(c: Context, title: String, uris: List<Uri>, skipRemoved: Boolean = false): List<String> {
         val durs = durations(c, uris)
         val new = if (looksSeparate(durs) || uris.size == 1)
             uris.mapIndexed { i, u -> Book(keyOf(listOf(u)), fileTitle(c, u), listOf(u), listOf(durs[i])) }
         else listOf(Book(keyOf(uris), title, uris, durs))
         val old = library(c)
         val added = new.filter { n ->
-            val dup = old.any { it.id == n.id || (it.title == n.title && it.uris.size == n.uris.size && it.totalMs == n.totalMs) }
-            if (dup && old.none { it.id == n.id }) deleteOwnFiles(n)
-            !dup
+            val dup = old.any { it.id == n.id || (it.uris.size == n.uris.size && it.totalMs == n.totalMs && fileTitle(c, it.uris[0]) == fileTitle(c, n.uris[0])) }
+            val gone = skipRemoved && fileTitle(c, n.uris[0]) in (sp(c).getStringSet("removed", null) ?: emptySet())
+            if ((dup || gone) && old.none { it.id == n.id }) deleteOwnFiles(n)
+            !dup && !gone
         }
         saveLibrary(c, old + added)
         return added.map { it.title }
@@ -124,6 +125,53 @@ object Audiobook {
     fun sorted(l: List<Book>) = l.sortedBy { it.title.lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }
 
     fun lastId(c: Context): String? = sp(c).getString("last", null)
+
+    /** Delade mappar som appen själv hämtar nya böcker från. */
+    fun links(c: Context): Set<String> = sp(c).getStringSet("links", null) ?: emptySet()
+    fun setLinks(c: Context, l: Set<String>) = sp(c).edit().putStringSet("links", l).apply()
+
+    fun autoFetch(c: Context) = sp(c).getBoolean("autoFetch", true)
+    fun setAutoFetch(c: Context, on: Boolean) = sp(c).edit().putBoolean("autoFetch", on).apply()
+
+    /** Hämtar från alla sparade länkar. Returnerar titlarna på nya böcker. Körs på bakgrundstråd. */
+    fun fetchNew(c: Context, progress: (Int) -> Unit): List<String> = links(c).flatMap { url ->
+        val (title, files) = download(c, url, progress)
+        addBooks(c, title, files, skipRemoved = true)
+    }
+
+    /**
+     * Automatisk synk, bara på wifi och inte medan en bok spelar. Dropbox lämnar bara ut hela mappen på en gång,
+     * så en liten mapp (under 200 MB) kollas var tredje timme och en stor en gång per natt.
+     * Anropas av tjänsten några gånger i minuten.
+     */
+    @Synchronized
+    fun autoSync(c: Context) {
+        if (links(c).isEmpty() || !autoFetch(c) || isPlaying) return
+        val s = sp(c)
+        val since = System.currentTimeMillis() - s.getLong("fetchAt", 0)
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val due = if (s.getLong("fetchBytes", 0) < 200_000_000L) since > 3 * 3600_000L else since > 12 * 3600_000L && hour in 2..5
+        if (!due) return
+        val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        if (cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true) return
+        s.edit().putLong("fetchAt", System.currentTimeMillis()).apply()
+        try { DebugLog.log("Ljudbokssynk, nya: ${fetchNew(c) {}}") } catch (e: Exception) { DebugLog.log("Ljudbokssynk: ${e.message}") }
+    }
+
+    /** Kopierar delade filer till appens lagring (åtkomsten till en delad fil är bara tillfällig). Körs på bakgrundstråd. */
+    fun importShared(c: Context, uris: List<Uri>): Pair<String, List<Uri>> {
+        val dir = java.io.File(c.filesDir, "books/" + System.currentTimeMillis()).also { it.mkdirs() }
+        try {
+            val out = naturalSort(c, uris).mapIndexed { i, u ->
+                var name = displayName(c, u).replace(Regex("[/\\\\:*?\"<>|]"), "_")
+                if (!isAudioName(name)) name += ".mp3"
+                val f = java.io.File(dir, (i + 1).toString().padStart(4, '0') + "_" + name)
+                (c.contentResolver.openInputStream(u) ?: throw java.io.IOException("filen kan inte läsas")).use { inp -> f.outputStream().use { inp.copyTo(it) } }
+                Uri.fromFile(f)
+            }
+            return fileTitle(c, out[0]) to out
+        } catch (e: Exception) { dir.deleteRecursively(); throw e }
+    }
 
     fun rename(c: Context, id: String, title: String) =
         saveLibrary(c, library(c).map { if (it.id == id) it.copy(title = title) else it })
@@ -166,7 +214,11 @@ object Audiobook {
 
     fun removeBook(c: Context, id: String) {
         if (id == key) { release(c, save = false); owns = false; key = ""; BookSession.update(c) }
-        library(c).firstOrNull { it.id == id }?.let { deleteOwnFiles(it) }
+        library(c).firstOrNull { it.id == id }?.let {
+            // Kom ihåg borttagna böcker, så att den automatiska hämtningen inte lägger tillbaka dem.
+            sp(c).edit().putStringSet("removed", (sp(c).getStringSet("removed", null) ?: emptySet()) + fileTitle(c, it.uris[0])).apply()
+            deleteOwnFiles(it)
+        }
         saveLibrary(c, library(c).filter { it.id != id })
         sp(c).edit().remove("$id.i").remove("$id.p").remove("$id.done").apply()
     }
@@ -212,6 +264,8 @@ object Audiobook {
         else t + (if (t.contains("?")) "&" else "?") + "dl=1"
     }
 
+    fun isFolderLink(u: String) = u.contains("dropbox.com") && (u.contains("/scl/fo/") || u.contains("/sh/"))
+
     private fun headerName(cd: String?): String? {
         if (cd == null) return null
         Regex("filename\\*=(?:UTF-8|utf-8)''([^;]+)").find(cd)?.let { return java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
@@ -240,6 +294,7 @@ object Audiobook {
                 val buf = ByteArray(64 * 1024); var n: Int
                 while (inp.read(buf).also { n = it } > 0) { out.write(buf, 0, n); total += n; progress((total / 1_000_000).toInt()) }
             } }
+            if (isFolderLink(url)) sp(c).edit().putLong("fetchBytes", total).putLong("fetchAt", System.currentTimeMillis()).apply()
             val head = ByteArray(4)
             val got = tmp.inputStream().use { it.read(head) }
             val magicZip = got == 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() && head[2].toInt() == 3 && head[3].toInt() == 4

@@ -12,6 +12,10 @@ def shot(n): time.sleep(1.2); sh(f"adb exec-out screencap -p > {OUT}/{n}.png")
 def nodes():
     for _ in range(6):
         adb("rm -f /sdcard/u.xml"); adb("uiautomator dump /sdcard/u.xml"); x = adb("cat /sdcard/u.xml")
+        if "isn't responding" in x or "keeps stopping" in x:
+            m = re.search(r'text="(?:Wait|Close app)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+            if m: a = list(map(int, m.groups())); adb(f"input tap {(a[0]+a[2])//2} {(a[1]+a[3])//2}")
+            note("systemruta stängd"); time.sleep(2); continue
         if "<node" in x: break
         time.sleep(1)
     r = []
@@ -35,6 +39,7 @@ def playing(): s = session(); return bool(s) and s[0] in ("3", "PLAYING")
 
 apk = sys.argv[1]
 sh("adb root"); time.sleep(4); sh("adb wait-for-device")
+adb("settings put global hide_error_dialogs 1; settings put global window_animation_scale 0; settings put secure immersive_mode_confirmations confirmed; am force-stop com.google.android.apps.nexuslauncher")
 note(sh(f"adb install -g {apk}"))
 def seed(books, dark="no"):
     adb(f"am force-stop {PKG}"); adb(f"cmd uimode night {dark}")
@@ -74,6 +79,13 @@ tap("Skärgårdsdeckaren"); tap("Spela"); time.sleep(2); shot("11_kapitelbok"); 
 tap("Nästa kapitel"); time.sleep(1); check("nästa kapitel", any(x.startswith("Kapitel 2 av 3") for x in texts()) and playing(), str(texts()))
 for _ in range(2): tap("Framåt 30 sekunder")
 time.sleep(12); s = session(); check("fortsätter själv i nästa kapitel med samma hastighet", any(x.startswith("Kapitel 3 av 3") for x in texts()) and playing() and s[2].startswith("1.5"), str(s) + str(texts()))
+# Dela en fil till appen, två gånger
+sh('adb push k1.mp3 "/sdcard/Music/Saga 4 - Test.mp3"'); adb("content call --uri content://media --method scan_volume --arg external_primary"); time.sleep(4)
+q = adb("content query --uri content://media/external/audio/media --projection _id:_display_name"); m = re.search(r"_id=(\d+), _display_name=Saga 4", q)
+for k in (1, 2):
+    adb(f"am start -W -a android.intent.action.SEND -t audio/mpeg --grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/audio/media/{m and m[1]} -n {PKG}/.MainActivity"); time.sleep(4)
+    if k == 1: adb("input keyevent 4"); adb(f"am start -n {PKG}/.MainActivity --es open books"); time.sleep(3); shot("12b_delad")
+t = texts(); check("delad fil hamnar i biblioteket en gång", sum(x == "Saga 4 - Test" for x in t) == 1, q[:300] + str(t))
 adb("cmd uimode night yes"); time.sleep(3); shot("13_mork_spelare"); start(); adb("input keyevent 4"); shot("14_mork_bibliotek")
 crash = sh("adb logcat -d -b crash"); check("ingen krasch", PKG not in crash, crash[-1500:])
 note("RESULTAT:", "allt OK" if not bad else f"{len(bad)} fel: {bad}")

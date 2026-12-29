@@ -113,12 +113,14 @@ fun AudiobookScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf<String?>(null) }
     var addSheet by remember { mutableStateOf(false) }
     var linkDlg by remember { mutableStateOf(false) }
+    var links by remember { mutableStateOf(Audiobook.links(ctx)) }
 
     fun reload() { lib = Audiobook.sorted(Audiobook.library(ctx)); state = now(ctx, lib) }
     fun say(t: String) { scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(t) } }
 
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Audiobook.upgrade(ctx) }; reload() }
     LaunchedEffect(Unit) { while (true) { state = now(ctx, lib); delay(400) } }
+    LaunchedEffect(Unit) { while (true) { delay(5000); if (Audiobook.library(ctx).size != lib.size) reload() } }
     BackHandler { if (openId != null) openId = null else onBack() }
 
     fun add(work: () -> Pair<String, List<Uri>>) {
@@ -136,6 +138,23 @@ fun AudiobookScreen(onBack: () -> Unit) {
                 DebugLog.log("Lägg till bok: ${e.javaClass.simpleName} ${e.message}")
                 say("Det gick inte: ${e.message}")
             }
+            busy = null
+        }
+    }
+
+    LaunchedEffect(sharedBooks, busy) {
+        val s = sharedBooks
+        if (s.isNotEmpty() && busy == null) { sharedBooks = emptyList(); add { Audiobook.importShared(ctx, s) } }
+    }
+
+    fun fetchNew() {
+        busy = "Letar efter nya böcker …"
+        scope.launch {
+            try {
+                val new = withContext(Dispatchers.IO) { Audiobook.fetchNew(ctx) { mb -> busy = "Letar efter nya böcker … $mb MB" } }
+                reload()
+                say(if (new.isEmpty()) "Inga nya böcker" else "Nytt: " + new.joinToString(", "))
+            } catch (e: Exception) { say("Det gick inte: ${e.message}") }
             busy = null
         }
     }
@@ -191,6 +210,21 @@ fun AudiobookScreen(onBack: () -> Unit) {
                 item { ContinueCard(last, lastPos, onOpen = { openId = last.id }, onPlay = { play(last) }) }
             if (lib.isNotEmpty()) item { Text("Biblioteket", Modifier.padding(top = 10.dp, start = 4.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = muted) }
             items(lib, key = { it.id }) { b -> BookRow(b, state, onOpen = { openId = b.id }, onPlay = { play(b) }) }
+            if (links.isNotEmpty()) item {
+                var auto by remember { mutableStateOf(Audiobook.autoFetch(ctx)) }
+                Card(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Delad mapp", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Lägg nya böcker i mappen så hamnar de här.", fontSize = 14.sp, color = muted)
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Synka automatiskt på wifi", Modifier.weight(1f), fontSize = 15.sp)
+                            Switch(auto, { auto = it; Audiobook.setAutoFetch(ctx, it) })
+                        }
+                        Button(onClick = { fetchNew() }, enabled = busy == null, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(48.dp)) { Text("Hämta nya nu") }
+                        TextButton(onClick = { Audiobook.setLinks(ctx, emptySet()); links = emptySet() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Glöm mappen") }
+                    }
+                }
+            }
         }
     }
 
@@ -201,10 +235,15 @@ fun AudiobookScreen(onBack: () -> Unit) {
         SheetRow(R.drawable.bk_note, "Ljudfiler på telefonen", "Välj en eller flera") { addSheet = false; filePicker.launch(arrayOf("audio/*", "application/octet-stream")) }
         Spacer(Modifier.height(24.dp))
     }
-    if (linkDlg) TextDialog("Delad länk", "Klistra in länken", "", "Hämta", "Böckerna sparas på telefonen. Hämtar du samma mapp igen läggs bara nya böcker till.", { linkDlg = false }) { t ->
+    if (linkDlg) TextDialog("Delad länk", "Klistra in länken", "", "Hämta", "Böckerna sparas på telefonen. Är det en mapp hämtar appen sedan själv nya böcker som läggs i den.", { linkDlg = false }) { t ->
         linkDlg = false
         if (!t.startsWith("http")) say("Länken måste börja med https")
-        else { add { Audiobook.download(ctx, t) { mb -> busy = "Hämtar … $mb MB" } } }
+        else add {
+            Audiobook.download(ctx, t) { mb -> busy = "Hämtar … $mb MB" }.also {
+                // Bara mappar är värda att titta i igen
+                if (Audiobook.isFolderLink(t)) { Audiobook.setLinks(ctx, Audiobook.links(ctx) + t); links = Audiobook.links(ctx) }
+            }
+        }
     }
 }
 

@@ -82,8 +82,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         RemoteLink.init(this)
-        if (intent?.getStringExtra("open") == "books") openBooks = true
+        if (savedInstanceState == null) bookIntent(intent)
         setContent { AppTheme { App() } }
+    }
+
+    private fun bookIntent(i: android.content.Intent?) {
+        if (i?.getStringExtra("open") == "books") openBooks = true
+        @Suppress("DEPRECATION")
+        val shared: List<Uri> = when (i?.action) {
+            android.content.Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra(android.content.Intent.EXTRA_STREAM))
+            android.content.Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(android.content.Intent.EXTRA_STREAM) ?: emptyList()
+            else -> emptyList()
+        }
+        if (shared.isNotEmpty()) { sharedBooks = shared; openBooks = true }
     }
 
     override fun onResume() {
@@ -94,12 +105,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (intent.getStringExtra("open") == "books") openBooks = true
+        bookIntent(intent)
         AppUpdate.onInstallIntent(this, intent)
     }
 }
 
 /** Ljudbokssidan visas i stället för huvudsidan (sätts också från låsskärmens spelare). */
+/** Ljudfiler som delats till appen och väntar på att läsas in. */
+var sharedBooks by mutableStateOf<List<Uri>>(emptyList())
 private var openBooks by mutableStateOf(false)
 
 private val DeviceBg = Color(0xFF111318)
