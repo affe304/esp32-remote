@@ -44,6 +44,11 @@ fun spokenTime(min: Int): String {
 class AppPrefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("fjarrkontroll", Context.MODE_PRIVATE)
 
+    /** Senast anslutna fjärr var handfjärren utan skärm (styr vad som visas när den inte är ansluten). */
+    var lastHand: Boolean
+        get() = p.getBoolean("lastHand", true)
+        set(v) = p.edit().putBoolean("lastHand", v).apply()
+
     /** Vald röst (TextToSpeech-röstens namn) och talhastighet. */
     var ttsVoice: String?
         get() = p.getString("ttsVoice", null)
@@ -224,6 +229,7 @@ object RemoteLink {
                 otaEvent?.complete(evt)
             } else {
                 lastEvent = evt + "  (" + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale("sv", "SE")).format(java.util.Date()) + ")"
+                PressLog.add(app, evt)
                 scope.launch { actions.handle(evt) }
             }
         }

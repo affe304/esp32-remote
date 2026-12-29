@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -58,6 +60,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,8 +119,8 @@ var sharedBooks by mutableStateOf<List<Uri>>(emptyList())
 private var openBooks by mutableStateOf(false)
 
 private val DeviceBg = Color(0xFF111318)
-private val Ok = Color(0xFF1F9D55)
-private val Bad = Color(0xFFD22B2B)
+val Ok = Color(0xFF1F9D55)
+val Bad = Color(0xFFD22B2B)
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
@@ -234,258 +237,215 @@ fun MainScreen(openBooks: () -> Unit) {
         catch (e: Throwable) { link.report("Kunde inte spara: ${e.message}", true) }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text("Fjärrkontroll", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-            Text(
-                "Varje knapp öppnar en app och startar uppspelningen. Play/paus och nästa styr alltid den app som valdes senast.",
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-            )
-        }
+    val hand = link.fwInfo?.startsWith("xiao") ?: link.prefs.lastHand
+    LaunchedEffect(link.fwInfo) { link.fwInfo?.let { link.prefs.lastHand = it.startsWith("xiao") } }
+    var page by rememberSaveable { mutableStateOf("") }
+    val home = rememberScrollState()
+    BackHandler(page.isNotEmpty()) { page = "" }
+    fun write(cmd: String, ok: String) { scope.launch { try { link.ble.write(cmd); link.report(ok) } catch (e: Throwable) { link.report("Det gick inte: ${e.message}", true) } } }
 
-        item { AudiobookEntryCard(openBooks) }
+    if (page.isEmpty()) Column(Modifier.fillMaxSize().verticalScroll(home).safeDrawingPadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Fjärrkontroll", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
 
-        // ---- Status och huvudbrytare ----
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(12.dp).clip(CircleShape).background(if (link.connected) Ok else Color(0xFFF0A01E)))
+        // ---- Läget just nu ----
+        Card(onClick = { page = "remote" }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(R.drawable.bk_remote, if (link.connected) Ok else Color(0xFFE08A00), 48.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text(if (link.connected) "Ansluten" else "Inte ansluten", fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            if (link.connected) "  Ansluten till fjärrkontrollen" else "  Inte ansluten",
-                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
-                        )
+                            when {
+                                link.connected && link.battery >= 0 -> "Batteri ${link.battery} %" + if (link.charging) ", laddar" else ""
+                                link.connected -> "Klar att använda"
+                                link.remoteLabel == null -> "Ingen fjärrkontroll vald"
+                                !autoConnect -> "Ansluter när du trycker Anslut"
+                                else -> "Ansluter när en knapp trycks"
+                            }, fontSize = 14.sp, color = Muted)
                     }
-                    if (link.battery >= 0) Text("Batteri: ${link.battery} %" + (if (link.charging) " – laddar ⚡" else ""), fontSize = 14.sp)
-                    Text("Senaste knapptryck: ${link.lastEvent.ifBlank { "inget än" }}", fontSize = 14.sp)
-                    Text(link.status, fontSize = 14.sp,
-                        color = if (link.statusIsError) Bad else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
-                    Text(link.remoteLabel?.let { "Vald fjärrkontroll: $it" } ?: "Ingen fjärrkontroll vald i appen", fontSize = 14.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (link.connected)
-                            OutlinedButton(onClick = { link.disconnectNow() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Koppla från") }
-                        else
-                            Button(onClick = { serviceOn = true; link.connectNow(ctx) }, enabled = btOk, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Anslut nu") }
-                        OutlinedButton(onClick = { serviceOn = true; scope.launch { link.chooseRemote(ctx) } }, enabled = btOk,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(if (link.remoteLabel != null) "Byt fjärrkontroll" else "Välj fjärrkontroll") }
-                    }
-                    SwitchRow("Anslut automatiskt", autoConnect) {
-                        autoConnect = it; link.prefs.autoConnect = it
-                        if (it) link.userDisconnected = false
-                    }
-                    if (!autoConnect && !link.connected) Text("Ansluter bara när du trycker Anslut nu, och tills du trycker Koppla från.", fontSize = 13.sp)
-                    if (link.remoteLabel != null && !link.connected)
-                        TextButton(onClick = { link.forgetRemote() }) { Text("Glöm vald fjärrkontroll") }
-                    SwitchRow("Fjärrkontrollen aktiv", serviceOn, enabled = btOk) {
-                        serviceOn = it
-                        if (it) link.startService(ctx) else link.stopService(ctx)
-                    }
-                    if (link.fwInfo?.startsWith("xiao") == true) {
-                        Text("Batterimätning: visar den för lågt när batteriet är fullt? Ladda tills laddlampan på XIAO:n slocknar och tryck sedan på Kalibrera.", fontSize = 13.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { scope.launch { try { link.ble.write("BATFULL"); link.report("Batteriet kalibrerat som fullt (4,20 V)") } catch (e: Throwable) { link.report("Kunde inte kalibrera: ${e.message}", true) } } },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Kalibrera fullt") }
-                            TextButton(onClick = { scope.launch { try { link.ble.write("BATRESET"); link.report("Batterikalibreringen återställd") } catch (e: Throwable) {} } },
-                                modifier = Modifier.heightIn(min = 48.dp)) { Text("Återställ") }
-                        }
-                    }
-                    SwitchRow("Läs upp app och titel", speech) { speech = it; link.prefs.speech = it }
-                    var wakeScreen by remember { mutableStateOf(link.prefs.wakeScreen) }
-                    SwitchRow("Tänd skärmen för alla knappar", wakeScreen) { wakeScreen = it; link.prefs.wakeScreen = it }
-                    Text(if (wakeScreen) "Appar kan öppnas även om telefonen är låst med svep eller Smart Lock."
-                        else "Skärmen tänds aldrig. Är telefonen låst spelar appen i bakgrunden utan att öppnas.", fontSize = 13.sp)
+                    Chevron()
                 }
+                if (!link.connected && btOk) Button(
+                    onClick = { serviceOn = true; if (link.remoteLabel == null) scope.launch { link.chooseRemote(ctx) } else link.connectNow(ctx) },
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) { Text(if (link.remoteLabel == null) "Välj fjärrkontroll" else "Anslut", fontSize = 16.sp) }
+                if (link.statusIsError) Text(link.status, fontSize = 14.sp, color = Bad)
             }
         }
 
-        // ---- Förbjudna tider ----
-        item { CallCard(link.prefs) }
-        item { VoiceCard(link.prefs) }
-        item { QuietCard(link.prefs) }
+        val missing = listOf(btOk, notifOk, listenerOk, overlayOk, clickerOk, batteryOk).count { !it }
+        if (missing > 0) NoticeRow(R.drawable.bk_warning, if (missing == 1) "En behörighet saknas" else "$missing behörigheter saknas", "Behövs för att fjärren ska fungera fullt ut") { page = "perm" }
+        val mine = remember { AppUpdate.installed(ctx) }
+        if (link.latestFw > mine) NoticeRow(R.drawable.bk_info, "Ny version av appen", "Version ${link.latestFw} finns att hämta") { page = "update" }
 
-        // ---- Engångsinställning ----
-        if (!allOk) item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Inställning (görs en gång)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    CheckRow("Bluetooth", btOk) { permLauncher.launch(btPermissions()) }
-                    if (Build.VERSION.SDK_INT >= 33)
-                        CheckRow("Notiser", notifOk) { permLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
-                    CheckRow("Åtkomst till aviseringar (styra uppspelning)", listenerOk) {
-                        openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS, false)
-                    }
-                    CheckRow("Visa över andra appar (öppna appar)", overlayOk) {
-                        openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true)
-                    }
-                    CheckRow("Tillgänglighet: starta spellistor och böcker från länk", clickerOk) {
-                        openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS, false)
-                    }
-                    CheckRow("Batteri: obegränsad", batteryOk) {
-                        openSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, true)
-                    }
-                    Text(
-                        "Är \"Åtkomst till aviseringar\" gråmarkerad? Gå till Inställningar → Appar → Fjärrkontroll → ⋮ (uppe till höger) → Tillåt begränsade inställningar, och försök igen.",
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                    )
-                }
+        AudiobookEntryCard(openBooks)
+
+        // ---- Knapparna ----
+        Section("Knappar") {
+            for (i in 0 until 5) {
+                val c = if (hand) Color(HAND_COLORS[i].toInt()) else rgb(buttons[i].color)
+                MenuRow({ KeyTile("${i + 1}", c) }, acts[i].describe(::appName), longActs[i]?.let { "Långt: ${it.describe(::appName)}" }) { page = "btn$i" }
+                RowLine()
             }
+            MenuRow({ IconTile(R.drawable.bk_play, Color(0xFF5E6675)) }, "Play, nästa, föregående", "Långt tryck och avstängning") { page = "media" }
+            if (!hand) { RowLine(); MenuRow({ IconTile(R.drawable.bk_list, Color(0xFF5E6675)) }, "Fjärrens skärm", "Namn och färger") { page = "look" } }
         }
 
-        // ---- Låst telefon ----
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("När telefonen är låst", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text(
-                        "Play/paus, nästa, volym, klocka och samtal fungerar alltid. Med PIN-lås startar app-knapparna " +
-                            "uppspelningen i bakgrunden utan att öppna appen. Vill du att appar och länkar öppnas som vanligt: " +
-                            "lägg till fjärrkontrollen som betrodd enhet, så hålls telefonen upplåst medan den är ansluten.",
-                        fontSize = 14.sp
-                    )
-                    Text(
-                        "Samsung: Inställningar → Låsskärm och AOD → Extend Unlock (Smart Lock) → Betrodda enheter → Lägg till → Fjärrkontroll.",
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                    )
-                    OutlinedButton(onClick = {
-                        try { ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } catch (_: Exception) {
-                            ctx.startActivity(Intent(Settings.ACTION_SETTINGS))
-                        }
-                    }) { Text("Öppna låsinställningar") }
-                }
-            }
+        Section("Aktivitet") {
+            val first = remember(link.lastEvent, link.resumeTick) { PressLog.firstToday(ctx) }
+            MenuRow({ IconTile(R.drawable.bk_clock, Color(0xFF7A4FD0)) }, "Knapptryck", first?.let { "Första i dag klockan $it" } ?: "Inga i dag") { page = "log" }
         }
 
-        item { AppUpdateCard() }
-
-        item { FirmwareCard(scope) }
-
-        // ---- Felsökning ----
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Felsökning", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("Tryck på knappen på fjärren som inte fungerar, och dela sedan loggen.", fontSize = 14.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = {
-                            val v = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "?" }
-                            val t = "Fjärrkontroll $v – logg\n" + DebugLog.text()
-                            ctx.startActivity(Intent.createChooser(
-                                Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Dela logg"))
-                        }, modifier = Modifier.weight(1f)) { Text("Dela logg") }
-                        OutlinedButton(onClick = { DebugLog.clear(); link.report("Loggen rensad") }, modifier = Modifier.weight(1f)) { Text("Rensa") }
-                    }
-                }
-            }
+        Section("Inställningar") {
+            MenuRow({ IconTile(R.drawable.bk_remote, Color(0xFF0A5CFF)) }, "Fjärrkontrollen", if (hand) "Anslutning, vibration, batteri" else "Anslutning") { page = "remote" }
+            RowLine()
+            MenuRow({ IconTile(R.drawable.bk_voice, Color(0xFF12898F)) }, "Röst och uppläsning", if (speech) "Läser upp app och titel" else "Läser inte upp app och titel") { page = "voice" }
+            RowLine()
+            MenuRow({ IconTile(R.drawable.bk_phone, Color(0xFF1F9D55)) }, "Samtal", if (link.prefs.callAnswer) "Svara med play-knappen" else "Av") { page = "calls" }
+            RowLine()
+            MenuRow({ IconTile(R.drawable.bk_moon, Color(0xFF3B4A9E)) }, "Förbjudna tider",
+                if (link.prefs.quietOn) "%02d:%02d till %02d:%02d".format(link.prefs.quietFrom / 60, link.prefs.quietFrom % 60, link.prefs.quietTo / 60, link.prefs.quietTo % 60) else "Av") { page = "quiet" }
+            RowLine()
+            MenuRow({ IconTile(R.drawable.bk_lock, Color(0xFFB4541A)) }, "Låst telefon", "Vad som händer när skärmen är låst") { page = "lock" }
+            RowLine()
+            MenuRow({ IconTile(R.drawable.bk_shield, if (missing == 0) Color(0xFF1F9D55) else Bad) }, "Behörigheter", if (missing == 0) "Allt är klart" else "$missing saknas") { page = "perm" }
+            RowLine()
+            MenuRow({ IconTile(R.drawable.bk_info, Color(0xFF5E6675)) }, "Uppdatering och felsökning", "Version $mine") { page = "update" }
         }
-
-        item { DevicePreview(buttons) }
-
-        // ---- Mediaknappar (av/på) ----
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text("Mediaknappar", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text(if (link.fwInfo?.startsWith("xiao") == true) "Stäng av de mediaknappar du inte vill använda. En avstängd knapp gör ingenting." else "Stäng av de du inte använder. Utan mediaknappar får snabbknapparna hela skärmen.", fontSize = 14.sp)
+        Spacer(Modifier.height(20.dp))
+    }
+    else SubPage(when {
+        page.startsWith("btn") -> "Knapp ${page.drop(3).toInt() + 1}" + if (hand) ", ${HAND_COLOR_NAMES[page.drop(3).toInt()]}" else ""
+        page == "media" -> "Play, nästa, föregående"
+        page == "look" -> "Fjärrens skärm"
+        page == "log" -> "Knapptryck"
+        page == "remote" -> "Fjärrkontrollen"
+        page == "voice" -> "Röst och uppläsning"
+        page == "calls" -> "Samtal"
+        page == "quiet" -> "Förbjudna tider"
+        page == "lock" -> "Låst telefon"
+        page == "perm" -> "Behörigheter"
+        else -> "Uppdatering och felsökning"
+    }, page, onBack = { page = "" }) {
+        when {
+            page.startsWith("btn") -> {
+                val i = page.drop(3).toInt()
+                ActionCard("Kort tryck", acts[i].describe(::appName), acts[i].type != ActionType.NONE, { typePickerFor = i }) { scope.launch { link.actions.selectButton(i) } }
+                ActionCard("Långt tryck", longText(i).replaceFirstChar { it.uppercase() }, true, { typePickerFor = 5 + i }) { scope.launch { link.actions.longPress("B${i + 1}") } }
+                Panel {
+                    var wake by remember(i) { mutableStateOf(link.prefs.wake("B${i + 1}")) }
+                    SwitchRow("Tänd skärmen och lås upp", wake) { wake = it; link.prefs.setWake("B${i + 1}", it) }
+                    Note(if (wake) "Fungerar med svep-lås eller Smart Lock, inte med PIN." else "Är telefonen låst spelar appen i bakgrunden.")
+                }
+                if (!hand) LookCard(buttons[i], link.connected, { buttons[i] = it }) { saveButton(i) }
+            }
+            page == "media" -> {
+                listOf("PLAY", "NEXT", "PREV").forEach { slot ->
+                    val k = LONG_SLOTS.indexOf(slot)
+                    ActionCard("Långt tryck på ${longSlotName(slot)}", longText(k).replaceFirstChar { it.uppercase() }, true, { typePickerFor = 5 + k }) { scope.launch { link.actions.longPress(slot) } }
+                }
+                Panel("Stäng av knappar") {
                     listOf("Föregående", "Play/paus", "Nästa", "Volym ner", "Volym upp").forEachIndexed { i, t ->
                         SwitchRow(t, (mediaMask shr i) and 1 == 1, enabled = link.connected) { on ->
                             mediaMask = if (on) mediaMask or (1 shl i) else mediaMask and (1 shl i).inv()
-                            val m = mediaMask
-                            scope.launch {
-                                try { link.ble.write("MEDIA $m"); link.report("Mediaknapparna uppdaterade") }
-                                catch (e: Throwable) { link.report("Kunde inte spara: ${e.message}", true) }
-                            }
+                            write("MEDIA $mediaMask", "Knapparna uppdaterade")
                         }
                     }
-                    if (!link.connected) Text("Anslut fjärrkontrollen för att ändra.", fontSize = 13.sp)
+                    Note(if (link.connected) "En avstängd knapp gör ingenting." else "Anslut fjärrkontrollen för att ändra.")
                 }
             }
-        }
-
-        // ---- Vibrator (bara handfjärren) ----
-        if (link.fwInfo?.startsWith("xiao") == true) item {
-            fun sendVib() { val c = "VIB ${if (vibOn) 1 else 0} ${vibStr.toInt()} ${vibMs.toInt()}"
-                scope.launch { try { link.ble.write(c); link.report("Vibratorn sparad") } catch (e: Throwable) { link.report("Kunde inte spara: ${e.message}", true) } } }
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text("Vibrator", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("Kort vibration vid tryck, längre vid långt tryck och vid anslutning. Fjärren provvibrerar när du släpper reglaget.", fontSize = 14.sp)
-                    SwitchRow("Vibrera", vibOn, enabled = link.connected) { vibOn = it; sendVib() }
-                    Text("Styrka: ${vibStr.toInt()} %", fontSize = 14.sp)
-                    Slider(value = vibStr, onValueChange = { vibStr = it }, valueRange = 30f..100f, enabled = link.connected && vibOn, onValueChangeFinished = { sendVib() })
-                    Text("Längd vid tryck: ${vibMs.toInt()} ms (långt tryck ${(vibMs * 4).toInt()} ms)", fontSize = 14.sp)
-                    Slider(value = vibMs, onValueChange = { vibMs = it }, valueRange = 10f..150f, enabled = link.connected && vibOn, onValueChangeFinished = { sendVib() })
-                    OutlinedButton(onClick = { scope.launch { try { link.ble.write("VIBTEST") } catch (e: Throwable) { link.report("Kunde inte prova: ${e.message}", true) } } }, enabled = link.connected && vibOn) { Text("Prova kort och långt") }
-                    if (!link.connected) Text("Anslut fjärrkontrollen för att ändra.", fontSize = 13.sp)
-                }
-            }
-        }
-
-        items(5) { i ->
-            ButtonCard(
-                index = i,
-                b = buttons[i],
-                actionText = acts[i].describe(::appName),
-                longText = longText(i),
-                hasAction = acts[i].type != ActionType.NONE,
-                connected = link.connected,
-                onChange = { buttons[i] = it },
-                onPickAction = { typePickerFor = i },
-                onPickLong = { typePickerFor = 5 + i },
-                onTest = { scope.launch { link.actions.selectButton(i) } },
-                onTestLong = { scope.launch { link.actions.longPress("B${i + 1}") } },
-                wakeInit = link.prefs.wake("B${i + 1}"),
-                onWake = { link.prefs.setWake("B${i + 1}", it) },
-                hasScreen = link.fwInfo?.startsWith("xiao") != true,
-                onSave = { saveButton(i) }
-            )
-        }
-
-        // ---- Långt tryck på mediaknapparna ----
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Långt tryck på play, nästa och föregående", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text(
-                        "Håll inne knappen i 0,6 s. Handkontrollen vibrerar en längre stund" + (if (link.fwInfo?.startsWith("xiao") == true) ". " else ", på skärmfjärren får knappen en vit ram. ") +
-                            "Gäller även knapp 1–5 ovan. Volymknapparna har inget långt tryck.",
-                        fontSize = 14.sp
-                    )
-                    listOf("PLAY", "NEXT", "PREV").forEach { slot ->
-                        val k = LONG_SLOTS.indexOf(slot)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(longSlotName(slot).replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { scope.launch { link.actions.longPress(slot) } }) { Text("Testa långt") }
-                        }
-                        OutlinedButton(onClick = { typePickerFor = 5 + k }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                            Text(longText(k), modifier = Modifier.weight(1f))
-                            Text("▾")
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Button(
-                onClick = {
+            page == "look" -> {
+                DevicePreview(buttons)
+                Button(onClick = {
                     scope.launch {
-                        try {
-                            for (i in 0 until 5) link.ble.write("SET ${i + 1};${buttons[i].toLine()}")
-                            link.report("Alla knappar sparade på fjärrkontrollen.")
-                        } catch (e: Throwable) { link.report("Kunde inte spara: ${e.message}", true) }
+                        try { for (i in 0 until 5) link.ble.write("SET ${i + 1};${buttons[i].toLine()}"); link.report("Alla knappar sparade på fjärrkontrollen.") }
+                        catch (e: Throwable) { link.report("Kunde inte spara: ${e.message}", true) }
                     }
-                },
-                enabled = link.connected, modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) { Text("Spara namn och färger på fjärrkontrollen") }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Knapparnas funktion sparas direkt i telefonen. Namn och färger visas på fjärrkontrollens skärm.",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-            )
+                }, enabled = link.connected, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Spara på fjärrkontrollen") }
+                Note("Namn och färg ändrar du under varje knapp.")
+            }
+            page == "log" -> PressLogView()
+            page == "remote" -> {
+                Panel("Anslutning") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(if (link.connected) Ok else Color(0xFFE08A00)))
+                        Text(link.remoteLabel ?: "Ingen fjärrkontroll vald", Modifier.padding(start = 10.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(link.status, fontSize = 14.sp, color = if (link.statusIsError) Bad else Muted)
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (link.connected) OutlinedButton(onClick = { link.disconnectNow() }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Koppla från") }
+                        else Button(onClick = { serviceOn = true; link.connectNow(ctx) }, enabled = btOk, modifier = Modifier.weight(1f).height(48.dp)) { Text("Anslut") }
+                        OutlinedButton(onClick = { serviceOn = true; scope.launch { link.chooseRemote(ctx) } }, enabled = btOk, modifier = Modifier.weight(1f).height(48.dp)) { Text(if (link.remoteLabel != null) "Byt fjärr" else "Välj fjärr") }
+                    }
+                    SwitchRow("Fjärrkontrollen aktiv", serviceOn, enabled = btOk) { serviceOn = it; if (it) link.startService(ctx) else link.stopService(ctx) }
+                    SwitchRow("Anslut automatiskt", autoConnect) { autoConnect = it; link.prefs.autoConnect = it; if (it) link.userDisconnected = false }
+                    if (link.remoteLabel != null && !link.connected) TextButton(onClick = { link.forgetRemote() }) { Text("Glöm vald fjärrkontroll") }
+                }
+                if (hand) {
+                    Panel("Vibration") {
+                        fun sendVib() = write("VIB ${if (vibOn) 1 else 0} ${vibStr.toInt()} ${vibMs.toInt()}", "Vibrationen sparad")
+                        SwitchRow("Vibrera vid tryck", vibOn, enabled = link.connected) { vibOn = it; sendVib() }
+                        Text("Styrka ${vibStr.toInt()} %", fontSize = 14.sp, color = Muted)
+                        Slider(value = vibStr, onValueChange = { vibStr = it }, valueRange = 30f..100f, enabled = link.connected && vibOn, onValueChangeFinished = { sendVib() })
+                        Text("Längd ${vibMs.toInt()} ms", fontSize = 14.sp, color = Muted)
+                        Slider(value = vibMs, onValueChange = { vibMs = it }, valueRange = 10f..150f, enabled = link.connected && vibOn, onValueChangeFinished = { sendVib() })
+                        OutlinedButton(onClick = { write("VIBTEST", "Provar vibrationen") }, enabled = link.connected && vibOn, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Prova") }
+                        if (!link.connected) Note("Anslut fjärrkontrollen för att ändra.")
+                    }
+                    Panel("Batteri") {
+                        Text(if (link.battery >= 0) "${link.battery} %" + (if (link.charging) ", laddar" else "") else "Okänt tills fjärren är ansluten", fontSize = 16.sp)
+                        Note("Visar den för lågt när batteriet är fullt? Ladda tills lampan på fjärrens kretskort slocknar och tryck Kalibrera.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { write("BATFULL", "Batteriet kalibrerat som fullt") }, enabled = link.connected, modifier = Modifier.weight(1f).height(48.dp)) { Text("Kalibrera") }
+                            OutlinedButton(onClick = { write("BATRESET", "Kalibreringen återställd") }, enabled = link.connected, modifier = Modifier.weight(1f).height(48.dp)) { Text("Återställ") }
+                        }
+                    }
+                }
+            }
+            page == "voice" -> {
+                Panel { SwitchRow("Läs upp app och titel", speech) { speech = it; link.prefs.speech = it } }
+                VoiceCard(link.prefs)
+            }
+            page == "calls" -> CallCard(link.prefs)
+            page == "quiet" -> QuietCard(link.prefs)
+            page == "lock" -> {
+                Panel {
+                    var wakeScreen by remember { mutableStateOf(link.prefs.wakeScreen) }
+                    SwitchRow("Tänd skärmen för alla knappar", wakeScreen) { wakeScreen = it; link.prefs.wakeScreen = it }
+                    Note(if (wakeScreen) "Appar kan öppnas även om telefonen är låst med svep eller Smart Lock." else "Skärmen tänds aldrig. Är telefonen låst spelar appen i bakgrunden.")
+                }
+                Panel("Håll telefonen upplåst") {
+                    Text("Play/paus, nästa, volym, klocka och samtal fungerar alltid. Med PIN-lås startar app-knapparna i bakgrunden utan att öppna appen. Gör fjärren till en betrodd enhet om du vill att appar ska öppnas.", fontSize = 15.sp)
+                    Note("Samsung: Låsskärm och AOD → Extend Unlock → Betrodda enheter → Lägg till → Fjärrkontroll.")
+                    OutlinedButton(onClick = {
+                        try { ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } catch (_: Exception) { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                    }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Öppna låsinställningar") }
+                }
+            }
+            page == "perm" -> Panel {
+                CheckRow("Bluetooth", btOk) { permLauncher.launch(btPermissions()) }
+                if (Build.VERSION.SDK_INT >= 33) CheckRow("Notiser", notifOk) { permLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
+                CheckRow("Styra uppspelning (åtkomst till aviseringar)", listenerOk) { openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS, false) }
+                CheckRow("Öppna appar (visa över andra appar)", overlayOk) { openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true) }
+                CheckRow("Starta spellistor och böcker (tillgänglighet)", clickerOk) { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS, false) }
+                CheckRow("Köra i bakgrunden (batteri obegränsad)", batteryOk) { openSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, true) }
+                if (!listenerOk || !clickerOk) Note("Är valet gråmarkerat? Gå till Inställningar → Appar → Fjärrkontroll → ⋮ → Tillåt begränsade inställningar, och försök igen.")
+            }
+            else -> {
+                AppUpdateCard()
+                FirmwareCard(scope)
+                Panel("Felsökning") {
+                    Text("Tryck på knappen som inte fungerar och dela sedan loggen.", fontSize = 15.sp)
+                    Note("Senaste knapptryck: ${link.lastEvent.ifBlank { "inget än" }}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            val v = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "?" }
+                            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Fjärrkontroll $v – logg\n" + DebugLog.text()), "Dela logg"))
+                        }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Dela logg") }
+                        OutlinedButton(onClick = { DebugLog.clear(); link.report("Loggen rensad") }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Rensa") }
+                    }
+                }
+            }
         }
     }
 
@@ -540,7 +500,7 @@ fun MainScreen(openBooks: () -> Unit) {
                 ActionType.APP -> pickerFor = i
                 ActionType.LINK -> linkFor = i
                 ActionType.AUDIOBOOK ->
-                    if (Audiobook.library(ctx).isEmpty()) link.report("Lägg först till en ljudbok under Ljudböcker högst upp, välj sedan funktionen igen.", true)
+                    if (Audiobook.library(ctx).isEmpty()) link.report("Lägg först till en ljudbok under Ljudböcker, välj sedan funktionen igen.", true)
                     else bookFor = i
                 ActionType.SLEEP, ActionType.SEEK_FWD, ActionType.SEEK_BACK -> choiceFor = i to type
                 ActionType.CALL -> {
@@ -594,7 +554,7 @@ fun MainScreen(openBooks: () -> Unit) {
 @Composable
 fun SwitchRow(text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(text, modifier = Modifier.weight(1f))
+        Text(text, modifier = Modifier.weight(1f).padding(end = 12.dp), fontSize = 16.sp)
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
@@ -602,8 +562,8 @@ fun SwitchRow(text: String, checked: Boolean, enabled: Boolean = true, onChange:
 @Composable
 fun CheckRow(text: String, ok: Boolean, onFix: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(if (ok) "✓" else "✗", color = if (ok) Ok else Bad, fontWeight = FontWeight.Bold, fontSize = 18.sp,
-            modifier = Modifier.padding(end = 10.dp))
+        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(if (ok) R.drawable.bk_shield else R.drawable.bk_warning), if (ok) "Klart" else "Saknas",
+            Modifier.padding(end = 12.dp).size(22.dp), tint = if (ok) Ok else Bad)
         Text(text, modifier = Modifier.weight(1f), fontSize = 15.sp)
         if (!ok) TextButton(onClick = onFix) { Text("Fixa") }
     }
@@ -623,78 +583,6 @@ fun DevicePreview(buttons: List<QuickButton>) {
                 Modifier.fillMaxWidth().height(h.dp).clip(RoundedCornerShape(10.dp)).background(rgb(b.color)),
                 contentAlignment = Alignment.Center
             ) { Text(b.label, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
-        }
-    }
-}
-
-@Composable
-fun ButtonCard(
-    index: Int,
-    b: QuickButton,
-    actionText: String,
-    longText: String,
-    hasAction: Boolean,
-    connected: Boolean,
-    onChange: (QuickButton) -> Unit,
-    onPickAction: () -> Unit,
-    onPickLong: () -> Unit,
-    onTest: () -> Unit,
-    onTestLong: () -> Unit,
-    wakeInit: Boolean,
-    onWake: (Boolean) -> Unit,
-    hasScreen: Boolean,
-    onSave: () -> Unit,
-) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(if (hasScreen) rgb(b.color) else Color(HAND_COLORS.getOrElse(index) { 0xFF888888 }.toInt())),
-                    contentAlignment = Alignment.Center
-                ) { Text("${index + 1}", color = Color.White, fontWeight = FontWeight.ExtraBold) }
-                if (hasScreen) OutlinedTextField(
-                    value = b.label,
-                    onValueChange = { onChange(b.copy(label = cleanLabel(it))) },
-                    label = { Text("Namn på skärmen") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                ) else Text("Knapp ${index + 1} – ${HAND_COLOR_NAMES.getOrElse(index) { "" }}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            }
-
-            if (hasScreen) SwitchRow("Visa på skärmen", !b.hidden) { show ->
-                onChange(b.copy(mod = if (show) b.mod and MOD_HIDDEN.inv() else b.mod or MOD_HIDDEN))
-            }
-
-            OutlinedButton(onClick = onPickAction, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                Text(actionText, modifier = Modifier.weight(1f))
-                Text("▾")
-            }
-            OutlinedButton(onClick = onPickLong, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                Text("Långt tryck: $longText", modifier = Modifier.weight(1f))
-                Text("▾")
-            }
-
-            var wake by remember { mutableStateOf(wakeInit) }
-            SwitchRow("Tänd skärmen och lås upp", wake) { wake = it; onWake(it) }
-            Text(if (wake) "Gäller kort och långt tryck. Fungerar med svep-lås eller Smart Lock, inte med PIN."
-                else "Skärmen tänds inte. Är telefonen låst spelar appen i bakgrunden.", fontSize = 13.sp)
-
-            if (hasScreen) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PALETTE.forEach { c ->
-                    val selected = (c and 0xFFFFFF) == (b.color and 0xFFFFFF)
-                    Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(rgb(c))
-                            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                            .clickable { onChange(b.copy(color = c)) }
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onTest, enabled = hasAction, modifier = Modifier.weight(1f).height(46.dp)) { Text("Testa") }
-                OutlinedButton(onClick = onTestLong, modifier = Modifier.weight(1f).height(46.dp)) { Text("Testa långt") }
-                if (hasScreen) Button(onClick = onSave, enabled = connected, modifier = Modifier.weight(1f).height(46.dp)) { Text("Spara") }
-            }
         }
     }
 }
@@ -931,7 +819,6 @@ fun QuietCard(prefs: AppPrefs) {
     }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Förbjudna tider", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             SwitchRow("Ignorera knapptryck vissa tider", on) { on = it; prefs.quietOn = it }
             if (on) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1037,7 +924,6 @@ fun VoiceCard(prefs: AppPrefs) {
     }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Röst", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text("Hastighet: ${"%.1f".format(rate)}×", fontSize = 15.sp)
             Slider(value = rate, onValueChange = { rate = it; prefs.ttsRate = it }, valueRange = 0.6f..1.5f)
             OutlinedButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -1080,13 +966,13 @@ fun CallCard(prefs: AppPrefs) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { miss = missing() }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Samtal", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            SwitchRow("Svara med play-knappen (långt tryck avvisar eller lägger på)", answer) { answer = it; prefs.callAnswer = it }
+            SwitchRow("Svara med play-knappen", answer) { answer = it; prefs.callAnswer = it }
             SwitchRow("Läs upp vem som ringer", speak) { speak = it; prefs.callSpeak = it }
+            Note("Kort tryck svarar. Långt tryck avvisar eller lägger på.")
             if (miss.isNotEmpty()) {
                 Text("Android behöver ditt tillstånd för att appen ska kunna svara och se vem som ringer.", fontSize = 14.sp)
                 Button(onClick = { launcher.launch(perms) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Ge tillstånd") }
-            } else Text("Tillstånd finns.", fontSize = 14.sp)
+            } 
         }
     }
 }

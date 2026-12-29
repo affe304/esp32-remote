@@ -26,8 +26,9 @@ def nodes():
     return r
 def texts(): return [t or d for t, d, _ in nodes() if t or d]
 def tap(name):
-    for t, d, b in nodes():
-        if t == name or d == name or t.startswith(name) or d.startswith(name):
+    ns = nodes()
+    for t, d, b in [n for n in ns if name in n[:2]] or [n for n in ns if n[0].startswith(name) or n[1].startswith(name)]:
+        if True:
             adb(f"input tap {(b[0]+b[2])//2} {(b[1]+b[3])//2}"); time.sleep(1); return True
     check(f"hittar '{name}'", False, str(texts())); return False
 def session():
@@ -60,9 +61,30 @@ def seed(books, dark="no"):
     adb(f"chown -R {uid}:{uid} {D}/files {D}/shared_prefs; restorecon -R {D}")
 def start(): adb(f"am start -W -n {PKG}/.MainActivity --es open books"); time.sleep(5)
 
+adb(f"mkdir -p {D}/files")
+import datetime, random
+random.seed(3); now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None); rows = []
+for back, times in ((2, ["01:12", "07:48", "07:49", "09:10", "12:30", "18:05", "21:40"]), (1, ["03:20", "06:55", "07:02", "08:30", "13:15", "13:16", "19:45", "22:10"]), (0, ["04:01", "04:02", "05:30"])):
+    for t in times:
+        h, m = map(int, t.split(":")); d = (now - datetime.timedelta(days=back)).replace(hour=h, minute=m, second=5)
+        k = random.choice(["Knapp 1\tLjudbok: senast spelade", "Knapp 3\tLäs upp klockan", "Play/paus\t", "Knapp 2, långt\tApp: Spotify"])
+        rows.append(f"{int(d.replace(tzinfo=datetime.timezone.utc).timestamp()*1000)}\t{k}\n")
+open("k.txt", "w").write("".join(rows)); adb("setprop persist.sys.timezone UTC"); sh(f"adb push k.txt {D}/files/knapptryck.txt")
+u = adb(f"stat -c %u {D}").strip(); adb(f"chown -R {u}:{u} {D}/files; restorecon -R {D}")
 adb(f"am start -W -n {PKG}/.MainActivity"); time.sleep(8); shot("00_huvudsida")
-seed([]); start(); shot("01_tomt")
-tap("Lägg till bok"); shot("02_lagg_till"); adb("input keyevent 4")
+def down(): adb("input swipe 540 1900 540 500 300"); time.sleep(1)
+def up():
+    for _ in range(3): adb("input swipe 540 500 540 2000 150")
+    time.sleep(1)
+down(); shot("00b_huvudsida_ner")
+for n, name, scroll in (("a", "Knapptryck", 1), ("b", "Fjärrkontrollen", 1), ("c", "Röst och uppläsning", 1), ("d", "Samtal", 1), ("e", "Förbjudna tider", 1), ("f", "Låst telefon", 1), ("g", "Behörigheter", 1), ("h", "Uppdatering och felsökning", 1)):
+    ok = tap(name)
+    if n == "a": tap("Visa alla tryck"); t = texts(); check("knapploggen visar första tryck", "06:55" in " ".join(t) and "07:48" in " ".join(t), str(t))
+    shot(f"01{n}_{n}"); adb("input keyevent 4"); time.sleep(1)
+up()
+if tap("2"): shot("01i_knapp"); tap("Ändra"); shot("01j_funktion"); adb("input keyevent 4"); adb("input keyevent 4")
+seed([]); start(); shot("02_a_tomt")
+tap("Lägg till bok"); shot("02_b_lagg_till"); adb("input keyevent 4")
 seed([("x1", "pp (2 filer)", [("s2.mp3", "0001_Saga 2 - Den langa vandringen till fyren.mp3"), ("s3.mp3", "0002_Saga 3 - Vintern da sjon sjong.mp3")]),
       ("x2", "Skärgårdsdeckaren", [("k1.mp3", "0003_Kapitel 1.mp3"), ("k2.mp3", "0004_Kapitel 2.mp3"), ("k3.mp3", "0005_Kapitel 3.mp3")])])
 start(); time.sleep(4); t = texts(); shot("03_bibliotek")
@@ -87,7 +109,8 @@ time.sleep(12); s = session(); check("fortsätter själv i nästa kapitel med sa
 sh('adb push k1.mp3 "/sdcard/Music/Saga 4 - Test.mp3"'); adb("content call --uri content://media --method scan_volume --arg external_primary"); time.sleep(4)
 q = adb("content query --uri content://media/external/audio/media --projection _id:_display_name"); m = re.search(r"_id=(\d+), _display_name=Saga 4", q)
 for k in (1, 2):
-    adb(f"am start -W -a android.intent.action.SEND -t audio/mpeg --grant-read-uri-permission -d content://media/external/audio/media/{m and m[1]} --eu android.intent.extra.STREAM content://media/external/audio/media/{m and m[1]} -n {PKG}/.MainActivity"); time.sleep(4)
+    adb(f"am start -W -a android.intent.action.SEND -t audio/mpeg --grant-read-uri-permission -d content://media/external/audio/media/{m and m[1]} --eu android.intent.extra.STREAM content://media/external/audio/media/{m and m[1]} -n {PKG}/.MainActivity"); time.sleep(1.5); sh(f"adb exec-out screencap -p > {OUT}/12a_delar_{k}.png"); time.sleep(3)
+    note(sh("adb logcat -d | grep -iE 'Permission Denial|SecurityException|content://media' | tail -6"))
     if k == 1: adb("input keyevent 4"); adb(f"am start -n {PKG}/.MainActivity --es open books"); time.sleep(3); shot("12b_delad")
 t = texts(); shot("12c_delad_igen"); check("delad fil hamnar i biblioteket en gång", sum(x == "Saga 4 - Test" for x in t) == 1, q[:300] + str(t))
 adb("cmd uimode night yes"); time.sleep(3); shot("13_mork_spelare"); start(); adb("input keyevent 4"); shot("14_mork_bibliotek")
