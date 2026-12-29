@@ -64,6 +64,9 @@ object Audiobook {
 
     fun removeBook(c: Context, id: String) {
         if (id == key) { release(c, save = false); owns = false; key = "" }
+        library(c).firstOrNull { it.id == id }?.uris?.forEach { u ->
+            if (u.scheme == "file") try { java.io.File(u.path!!).let { f -> f.delete(); f.parentFile?.takeIf { it.listFiles()?.isEmpty() == true }?.delete() } } catch (_: Exception) {}
+        }
         saveLibrary(c, library(c).filter { it.id != id })
         sp(c).edit().remove("$id.i").remove("$id.p").apply()
     }
@@ -95,6 +98,74 @@ object Audiobook {
         } catch (e: Exception) { null } ?: "Ljudbok"
         val sorted = out.sortedBy { it.first.lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }.map { it.second }
         return folder to sorted
+    }
+
+    /** Dropbox-länkar delas med dl=0 (webbsida); dl=1 ger själva filen (en mapp blir en zip). */
+    fun directUrl(u: String): String {
+        val t = u.trim()
+        if (!t.contains("dropbox.com")) return t
+        return if (Regex("([?&])dl=\\d").containsMatchIn(t)) t.replace(Regex("([?&])dl=\\d"), "$1dl=1")
+        else t + (if (t.contains("?")) "&" else "?") + "dl=1"
+    }
+
+    private fun headerName(cd: String?): String? {
+        if (cd == null) return null
+        Regex("filename\\*=(?:UTF-8|utf-8)''([^;]+)").find(cd)?.let { return java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
+        Regex("filename=\"?([^\";]+)\"?").find(cd)?.let { return it.groupValues[1] }
+        return null
+    }
+
+    private fun isAudioName(n: String) = n.lowercase().let { l -> listOf(".mp3", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".wav", ".flac").any { l.endsWith(it) } }
+
+    /**
+     * Hämtar en delad länk (Dropbox m.fl.) till appens egen lagring. En zip (delad mapp) packas upp.
+     * Returnerar (titel, filer). Körs på bakgrundstråd. progress får hämtade MB.
+     */
+    fun download(c: Context, url: String, progress: (Int) -> Unit): Pair<String, List<Uri>> {
+        val dir = java.io.File(c.filesDir, "books/" + System.currentTimeMillis()).also { it.mkdirs() }
+        try {
+            val con = java.net.URL(directUrl(url)).openConnection() as java.net.HttpURLConnection
+            con.connectTimeout = 20000; con.readTimeout = 30000; con.instanceFollowRedirects = true
+            con.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Fjarrkontroll")
+            if (con.responseCode !in 200..299) throw java.io.IOException("Servern svarade ${con.responseCode}")
+            var name = headerName(con.getHeaderField("Content-Disposition")) ?: java.net.URLDecoder.decode(con.url.path.substringAfterLast('/'), "UTF-8").ifBlank { "ljudbok" }
+            name = name.replace(Regex("[/\\\\:*?\"<>|]"), "_")
+            val tmp = java.io.File(dir, "download.tmp")
+            var total = 0L
+            con.inputStream.use { inp -> tmp.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024); var n: Int
+                while (inp.read(buf).also { n = it } > 0) { out.write(buf, 0, n); total += n; progress((total / 1_000_000).toInt()) }
+            } }
+            val isZip = name.lowercase().endsWith(".zip") || con.contentType?.contains("zip") == true
+            val result = ArrayList<java.io.File>()
+            val title: String
+            if (isZip) {
+                title = cleanTitle(name)
+                java.util.zip.ZipInputStream(tmp.inputStream().buffered()).use { z ->
+                    var e = z.nextEntry
+                    while (e != null) {
+                        val base = e.name.substringAfterLast('/')
+                        if (!e.isDirectory && isAudioName(base)) {
+                            val f = java.io.File(dir, (result.size + 1).toString().padStart(4, '0') + "_" + base.replace(Regex("[/\\\\:*?\"<>|]"), "_"))
+                            f.outputStream().use { o -> z.copyTo(o) }
+                            result += f
+                        }
+                        e = z.nextEntry
+                    }
+                }
+                tmp.delete()
+                if (result.isEmpty()) throw java.io.IOException("Länken innehöll inga ljudfiler")
+            } else {
+                if (!isAudioName(name)) name += ".mp3"
+                val f = java.io.File(dir, name); tmp.renameTo(f); result += f
+                title = cleanTitle(name)
+            }
+            val sorted = result.sortedBy { it.name.lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }
+            return title to sorted.map { Uri.fromFile(it) }
+        } catch (e: Exception) {
+            dir.deleteRecursively()
+            throw e
+        }
     }
 
     // Läge för gränssnittet

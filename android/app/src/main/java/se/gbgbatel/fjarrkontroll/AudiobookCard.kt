@@ -44,7 +44,24 @@ fun AudiobookCard() {
     var tick by remember { mutableStateOf(0) }
     var drag by remember { mutableStateOf<Float?>(null) }
     var confirmDel by remember { mutableStateOf<Audiobook.Book?>(null) }
+    var linkDlg by remember { mutableStateOf(false) }
+    var linkText by remember { mutableStateOf("") }
+    var dlStatus by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { while (true) { delay(500); tick++ } }
+
+    fun fetch(url: String) {
+        dlStatus = "Hämtar… 0 MB"
+        scope.launch {
+            try {
+                val (title, files) = withContext(Dispatchers.IO) { Audiobook.download(ctx, url) { mb -> dlStatus = "Hämtar… $mb MB" } }
+                dlStatus = null
+                add(title + if (files.size > 1) " (${files.size} filer)" else "", files)
+            } catch (e: Exception) {
+                dlStatus = null
+                RemoteLink.report("Kunde inte hämta: ${e.message}", true)
+            }
+        }
+    }
 
     fun add(title: String, uris: List<android.net.Uri>) {
         if (uris.isEmpty()) { RemoteLink.report("Hittade inga ljudfiler.", true); return }
@@ -101,6 +118,7 @@ fun AudiobookCard() {
                     OutlinedButton(onClick = { Audiobook.seekBy(30_000) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("+30 s") }
                 }
             }
+            dlStatus?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             if (lib.isEmpty()) Text("Inga böcker än. Lägg till ljudfiler eller en mapp med ljudfiler från telefonen.", fontSize = 14.sp)
             lib.forEach { b ->
                 Column(Modifier.fillMaxWidth().clickable { play(b) }.padding(vertical = 6.dp)) {
@@ -118,11 +136,25 @@ fun AudiobookCard() {
                 OutlinedButton(onClick = { filePicker.launch(arrayOf("audio/*", "application/octet-stream")) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Lägg till filer") }
                 OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Lägg till mapp") }
             }
+            OutlinedButton(onClick = { linkDlg = true }, enabled = dlStatus == null, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Hämta från länk (Dropbox m.fl.)") }
             Text(
                 "Filerna ligger kvar på telefonen och spelas därifrån. Tryck på en bok för att spela eller pausa. " +
                     "Vill du starta den med en knapp på fjärren: välj funktionen \"Ljudbok från telefonen\" på knappen.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
             )
+        }
+    }
+    if (linkDlg) androidx.compose.ui.window.Dialog(onDismissRequest = { linkDlg = false }) {
+        androidx.compose.material3.Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Hämta från länk", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Klistra in en delad länk till en ljudfil eller en delad mapp i Dropbox. Filerna hämtas till telefonen en gång, sedan behövs inget internet.", fontSize = 14.sp)
+                androidx.compose.material3.OutlinedTextField(value = linkText, onValueChange = { linkText = it }, label = { Text("Länk") }, modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { linkDlg = false }) { Text("Avbryt") }
+                    Button(onClick = { val u = linkText.trim(); linkDlg = false; if (u.startsWith("http")) { linkText = ""; fetch(u) } else RemoteLink.report("Länken måste börja med https", true) }) { Text("Hämta") }
+                }
+            }
         }
     }
     confirmDel?.let { b ->
