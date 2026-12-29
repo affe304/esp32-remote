@@ -38,7 +38,7 @@ sh("adb root"); time.sleep(4); sh("adb wait-for-device")
 note(sh(f"adb install -g {apk}"))
 def seed(books, dark="no"):
     adb(f"am force-stop {PKG}"); adb(f"cmd uimode night {dark}")
-    uid = re.search(r"userId=(\d+)", adb(f"dumpsys package {PKG}"))[1]
+    uid = adb(f"stat -c %u {D}").strip()
     adb(f"rm -rf {D}/files/books {D}/shared_prefs/audiobook.xml; mkdir -p {D}/files/books/1 {D}/shared_prefs")
     import json
     lib = []
