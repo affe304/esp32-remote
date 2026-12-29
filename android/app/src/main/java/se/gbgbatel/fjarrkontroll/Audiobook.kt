@@ -136,7 +136,12 @@ object Audiobook {
                 val buf = ByteArray(64 * 1024); var n: Int
                 while (inp.read(buf).also { n = it } > 0) { out.write(buf, 0, n); total += n; progress((total / 1_000_000).toInt()) }
             } }
-            val isZip = name.lowercase().endsWith(".zip") || con.contentType?.contains("zip") == true
+            val head = ByteArray(4)
+            val got = tmp.inputStream().use { it.read(head) }
+            val magicZip = got == 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() && head[2].toInt() == 3 && head[3].toInt() == 4
+            DebugLog.log("Hämtade $total byte, namn=$name, typ=${con.contentType}, zip-signatur=$magicZip")
+            if (!magicZip && got >= 1 && head[0] == '<'.code.toByte()) throw java.io.IOException("Länken gav en webbsida, inte filer")
+            val isZip = magicZip
             val result = ArrayList<java.io.File>()
             val title: String
             if (isZip) {
