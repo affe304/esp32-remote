@@ -7,6 +7,9 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.PowerManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import org.json.JSONArray
@@ -34,7 +37,9 @@ object Audiobook {
     val isPlaying: Boolean get() = try { mp?.isPlaying == true } catch (e: Exception) { false }
     val isLoaded: Boolean get() = mp != null
 
-    data class Book(val id: String, val title: String, val uris: List<Uri>)
+    data class Book(val id: String, val title: String, val uris: List<Uri>, val durs: List<Int> = emptyList()) {
+        val totalMs: Int get() = durs.sum()
+    }
 
     fun keyOf(uris: List<Uri>) = uris.joinToString("|").hashCode().toString()
 
@@ -46,18 +51,52 @@ object Audiobook {
         val a = JSONArray(sp(c).getString("library", "[]"))
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
-            Book(o.getString("id"), o.getString("title"), parse(o.getString("uris")))
+            val uris = parse(o.getString("uris"))
+            val durs = o.optString("durs", "").split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == uris.size } ?: emptyList()
+            Book(o.getString("id"), o.getString("title"), uris, durs)
         }
     } catch (e: Exception) { emptyList() }
 
     private fun saveLibrary(c: Context, l: List<Book>) {
         val a = JSONArray()
-        l.forEach { a.put(JSONObject().put("id", it.id).put("title", it.title).put("uris", serialize(it.uris))) }
+        l.forEach { a.put(JSONObject().put("id", it.id).put("title", it.title).put("uris", serialize(it.uris)).put("durs", it.durs.joinToString(","))) }
         sp(c).edit().putString("library", a.toString()).apply()
     }
 
+    /** Längd i ms för varje fil. Körs på bakgrundstråd. */
+    fun durations(c: Context, uris: List<Uri>): List<Int> = uris.map { u ->
+        try {
+            val r = MediaMetadataRetriever()
+            r.setDataSource(c, u)
+            val d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0
+            r.release()
+            d
+        } catch (e: Exception) { DebugLog.log("Längd saknas: ${e.message}"); 0 }
+    }
+
+    /** Fyller i längderna för en bok som saknar dem (äldre böcker). */
+    fun ensureDurations(c: Context, b: Book) {
+        if (b.durs.size == b.uris.size) return
+        val d = durations(c, b.uris)
+        saveLibrary(c, library(c).map { if (it.id == b.id) it.copy(durs = d) else it })
+    }
+
+    private val coverCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+
+    /** Omslagsbild som ligger inbäddad i första filen, annars null. Körs på bakgrundstråd. */
+    fun cover(c: Context, b: Book): Bitmap? {
+        coverCache[b.id]?.let { return it }
+        return try {
+            val r = MediaMetadataRetriever()
+            r.setDataSource(c, b.uris[0])
+            val bytes = r.embeddedPicture
+            r.release()
+            bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size, BitmapFactory.Options().apply { inSampleSize = 2 }) }?.also { coverCache[b.id] = it }
+        } catch (e: Exception) { null }
+    }
+
     fun addBook(c: Context, title: String, uris: List<Uri>): Book {
-        val b = Book(keyOf(uris), title, uris)
+        val b = Book(keyOf(uris), title, uris, durations(c, uris))
         saveLibrary(c, library(c).filter { it.id != b.id } + b)
         return b
     }
@@ -278,7 +317,7 @@ object Audiobook {
             if (load(c, index + 1, 0)) { mp?.start(); startSaving(c) }
         } else {
             DebugLog.log("Ljudbok: slut")
-            sp(c).edit().remove("$key.i").remove("$key.p").apply()
+            sp(c).edit().putBoolean("$key.done", true).remove("$key.i").remove("$key.p").apply()
             release(c, save = false)
         }
     }
@@ -320,6 +359,8 @@ object Audiobook {
         files = uris
         val s = sp(c)
         s.edit().putString("last", k).apply()
+        if (s.getBoolean("$k.done", false)) s.edit().remove("$k.done").putInt("$k.i", 0).putInt("$k.p", 0).apply()
+        speed = s.getFloat("speed", 1f)
         val i = s.getInt("$k.i", 0).coerceIn(0, uris.size - 1)
         val pos = s.getInt("$k.p", 0)
         if (!load(c, i, pos)) { key = ""; return "Kunde inte öppna ljudboken" to false }
@@ -332,7 +373,69 @@ object Audiobook {
         val p = mp ?: return
         owns = true
         requestFocus(c)
-        try { p.start(); startSaving(c) } catch (e: Exception) { DebugLog.log("Ljudbok start: ${e.message}") }
+        try { p.start(); applySpeed(); startSaving(c) } catch (e: Exception) { DebugLog.log("Ljudbok start: ${e.message}") }
+    }
+
+    @Volatile var speed = 1f
+    fun speedNow(c: Context): Float = sp(c).getFloat("speed", 1f)
+
+    private fun applySpeed() {
+        try { mp?.let { it.playbackParams = it.playbackParams.setSpeed(speed) } } catch (e: Exception) { DebugLog.log("Hastighet: ${e.message}") }
+    }
+
+    fun setSpeed(c: Context, f: Float) {
+        speed = f
+        sp(c).edit().putFloat("speed", f).apply()
+        if (isPlaying) applySpeed()
+    }
+
+    private var sleepJob: Job? = null
+    @Volatile private var sleepEnd = 0L
+
+    fun setSleep(minutes: Int) {
+        sleepJob?.cancel(); sleepJob = null; sleepEnd = 0
+        if (minutes > 0) {
+            sleepEnd = System.currentTimeMillis() + minutes * 60_000L
+            sleepJob = RemoteLink.scope.launch { delay(minutes * 60_000L); pause(); sleepEnd = 0 }
+        }
+    }
+
+    fun sleepLeftMin(): Int = if (sleepEnd == 0L) 0 else ((sleepEnd - System.currentTimeMillis()) / 60_000 + 1).toInt()
+
+    /** Plats i hela boken (ms), levande om boken spelas, annars den sparade. */
+    fun bookPos(c: Context, b: Book): Int {
+        val s = sp(c)
+        if (s.getBoolean("${b.id}.done", false)) return b.totalMs
+        val live = b.id == key && mp != null
+        val i = if (live) index else s.getInt("${b.id}.i", 0)
+        val p = if (live) positionMs else s.getInt("${b.id}.p", 0)
+        return b.durs.take(i).sum() + p
+    }
+
+    /** Hoppa till en plats i hela boken. Körs på bakgrundstråd. */
+    fun seekTotal(c: Context, b: Book, ms: Int) {
+        var rem = ms.coerceIn(0, b.totalMs)
+        var i = 0
+        while (i < b.durs.size - 1 && rem >= b.durs[i]) { rem -= b.durs[i]; i++ }
+        if (b.id == key && isLoaded) {
+            if (i == index) seekTo(rem)
+            else { val was = isPlaying; if (load(c, i, rem)) { if (was) resume(c) else save(c) } }
+        } else sp(c).edit().putInt("${b.id}.i", i).putInt("${b.id}.p", rem).remove("${b.id}.done").apply()
+    }
+
+    /** Nästa (delta=1) eller föregående (delta=-1) fil. Föregående går först till filens början. Körs på bakgrundstråd. */
+    fun skipFile(c: Context, delta: Int) {
+        if (!isLoaded) return
+        if (delta < 0 && positionMs > 3000) { seekTo(0); return }
+        val n = index + delta
+        if (n !in files.indices) { if (delta < 0) seekTo(0); return }
+        val was = isPlaying
+        if (load(c, n, 0)) { if (was) resume(c) else save(c) }
+    }
+
+    fun fmtHm(ms: Int): String {
+        val m = (ms / 60000).coerceAtLeast(0)
+        return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
     }
 
     fun pause() {

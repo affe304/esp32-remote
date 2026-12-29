@@ -123,6 +123,12 @@ data class AppEntry(val label: String, val pkg: String, val icon: ImageBitmap?)
 
 @Composable
 fun App() {
+    var books by remember { mutableStateOf(false) }
+    if (books) AudiobookScreen { books = false } else MainScreen { books = true }
+}
+
+@Composable
+fun MainScreen(openBooks: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val link = RemoteLink
@@ -220,7 +226,7 @@ fun App() {
             )
         }
 
-        item { AudiobookCard() }
+        item { AudiobookEntryCard(openBooks) }
 
         // ---- Status och huvudbrytare ----
         item {
