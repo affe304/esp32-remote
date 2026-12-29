@@ -353,7 +353,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     private suspend fun audiobook(a: ButtonAction) {
-        val (msg, start) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Audiobook.toggleBook(ctx, Audiobook.parse(a.param)) }
+        val (msg, start) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Audiobook.toggleBook(ctx, if (a.param.isBlank()) (Audiobook.lastBook(ctx)?.uris ?: emptyList()) else Audiobook.parse(a.param)) }
         if (start) controllers().filter { isPlaying(it) }.forEach { it.transportControls.pause() }
         speak(msg)
         if (start) {

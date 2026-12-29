@@ -7,7 +7,10 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.PowerManager
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -30,6 +33,91 @@ object Audiobook {
 
     val isPlaying: Boolean get() = try { mp?.isPlaying == true } catch (e: Exception) { false }
     val isLoaded: Boolean get() = mp != null
+
+    data class Book(val id: String, val title: String, val uris: List<Uri>)
+
+    fun keyOf(uris: List<Uri>) = uris.joinToString("|").hashCode().toString()
+
+    /** Filnamn sorterade så att "kap 2" kommer före "kap 10". */
+    fun naturalSort(c: Context, uris: List<Uri>): List<Uri> =
+        uris.sortedBy { displayName(c, it).lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }
+
+    fun library(c: Context): List<Book> = try {
+        val a = JSONArray(sp(c).getString("library", "[]"))
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            Book(o.getString("id"), o.getString("title"), parse(o.getString("uris")))
+        }
+    } catch (e: Exception) { emptyList() }
+
+    private fun saveLibrary(c: Context, l: List<Book>) {
+        val a = JSONArray()
+        l.forEach { a.put(JSONObject().put("id", it.id).put("title", it.title).put("uris", serialize(it.uris))) }
+        sp(c).edit().putString("library", a.toString()).apply()
+    }
+
+    fun addBook(c: Context, title: String, uris: List<Uri>): Book {
+        val b = Book(keyOf(uris), title, uris)
+        saveLibrary(c, library(c).filter { it.id != b.id } + b)
+        return b
+    }
+
+    fun removeBook(c: Context, id: String) {
+        if (id == key) { release(c, save = false); owns = false; key = "" }
+        saveLibrary(c, library(c).filter { it.id != id })
+        sp(c).edit().remove("$id.i").remove("$id.p").apply()
+    }
+
+    fun lastBook(c: Context): Book? {
+        val id = sp(c).getString("last", null)
+        val l = library(c)
+        return l.firstOrNull { it.id == id } ?: l.lastOrNull()
+    }
+
+    /** Ljudfilerna i en mapp (Storage Access Framework-träd), i filnamnsordning. Returnerar (mappnamn, filer). */
+    fun folderFiles(c: Context, tree: Uri): Pair<String, List<Uri>> {
+        val docId = DocumentsContract.getTreeDocumentId(tree)
+        val kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+        val ext = listOf(".mp3", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".wav", ".flac")
+        val out = ArrayList<Pair<String, Uri>>()
+        c.contentResolver.query(kids, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use {
+            while (it.moveToNext()) {
+                val name = it.getString(1) ?: continue
+                val mime = it.getString(2) ?: ""
+                if (mime.startsWith("audio/") || ext.any { e -> name.lowercase().endsWith(e) })
+                    out += name to DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(0))
+            }
+        }
+        val folder = try {
+            c.contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, docId), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        } catch (e: Exception) { null } ?: "Ljudbok"
+        val sorted = out.sortedBy { it.first.lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }.map { it.second }
+        return folder to sorted
+    }
+
+    // Läge för gränssnittet
+    val currentId: String get() = key
+    val positionMs: Int get() = try { mp?.currentPosition ?: 0 } catch (e: Exception) { 0 }
+    val durationMs: Int get() = try { mp?.duration ?: 0 } catch (e: Exception) { 0 }
+    val fileNo: Int get() = index + 1
+    val fileCount: Int get() = files.size
+
+    fun seekTo(ms: Int) { try { mp?.seekTo(ms.coerceIn(0, durationMs)); appCtx?.let { save(it) } } catch (_: Exception) {} }
+
+    /** Hur långt en bok har kommit, för listan. */
+    fun progressText(c: Context, b: Book): String {
+        val s = sp(c)
+        val i = s.getInt("${b.id}.i", 0); val p = s.getInt("${b.id}.p", 0)
+        val where = if (b.uris.size > 1) "fil ${i + 1} av ${b.uris.size}, " else ""
+        return if (p < 5000 && i == 0) "${b.uris.size} ${if (b.uris.size == 1) "fil" else "filer"}, inte påbörjad" else "$where${fmt(p)} in"
+    }
+
+    fun fmt(ms: Int): String {
+        val t = ms / 1000
+        return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60) else "%d:%02d".format(t / 60, t % 60)
+    }
 
     private fun sp(c: Context) = c.getSharedPreferences("audiobook", Context.MODE_PRIVATE)
 
@@ -137,11 +225,13 @@ object Audiobook {
         if (uris.isEmpty()) return "Ingen ljudbok vald" to false
         val k = uris.joinToString("|").hashCode().toString()
         if (isLoaded && k == key) {
+            sp(c).edit().putString("last", k).apply()
             return if (isPlaying) { pause(); "Pausad" to false } else { owns = true; "Ljudbok" to true }
         }
         key = k
         files = uris
         val s = sp(c)
+        s.edit().putString("last", k).apply()
         val i = s.getInt("$k.i", 0).coerceIn(0, uris.size - 1)
         val pos = s.getInt("$k.p", 0)
         if (!load(c, i, pos)) { key = ""; return "Kunde inte öppna ljudboken" to false }

@@ -220,6 +220,8 @@ fun App() {
             )
         }
 
+        item { AudiobookCard() }
+
         // ---- Status och huvudbrytare ----
         item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -498,18 +500,6 @@ fun App() {
         }
     }
 
-    val bookLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val i = bookFor
-        bookFor = -1
-        if (i < 0 || uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
-        val list = uris.sortedBy { Audiobook.displayName(ctx, it).lowercase() }
-        for (u in list) try {
-            ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (e: Exception) { link.report("Kunde inte spara åtkomst till filen: ${e.message}", true) }
-        val title = Audiobook.cleanTitle(Audiobook.displayName(ctx, list[0])) + if (list.size > 1) " (${list.size} filer)" else ""
-        assign(i, ButtonAction(ActionType.AUDIOBOOK, Audiobook.serialize(list), title))
-    }
-
     if (typePickerFor >= 0) {
         val isLong = typePickerFor >= 5
         ActionTypePicker(
@@ -522,7 +512,9 @@ fun App() {
             when (type) {
                 ActionType.APP -> pickerFor = i
                 ActionType.LINK -> linkFor = i
-                ActionType.AUDIOBOOK -> { bookFor = i; bookLauncher.launch(arrayOf("audio/*", "application/octet-stream")) }
+                ActionType.AUDIOBOOK ->
+                    if (Audiobook.library(ctx).isEmpty()) link.report("Lägg först till en ljudbok under Ljudböcker högst upp, välj sedan funktionen igen.", true)
+                    else bookFor = i
                 ActionType.SLEEP, ActionType.SEEK_FWD, ActionType.SEEK_BACK -> choiceFor = i to type
                 ActionType.CALL -> {
                     contactFor = i
@@ -532,6 +524,16 @@ fun App() {
                 }
                 else -> assign(i, ButtonAction(type))
             }
+        }
+    }
+
+    if (bookFor >= 0) {
+        val lib = remember(bookFor) { Audiobook.library(ctx) }
+        ChoiceDialog("Vilken ljudbok?", listOf("Senast spelade") + lib.map { it.title }, onDismiss = { bookFor = -1 }) { k ->
+            val i = bookFor
+            bookFor = -1
+            if (k == 0) assign(i, ButtonAction(ActionType.AUDIOBOOK, "", "senast spelade"))
+            else assign(i, ButtonAction(ActionType.AUDIOBOOK, Audiobook.serialize(lib[k - 1].uris), lib[k - 1].title))
         }
     }
 
