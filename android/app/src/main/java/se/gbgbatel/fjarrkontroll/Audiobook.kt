@@ -210,7 +210,9 @@ object Audiobook {
     fun serialize(uris: List<Uri>): String = uris.joinToString("|") { it.toString() }
     fun parse(s: String): List<Uri> = s.split("|").filter { it.isNotBlank() }.map { Uri.parse(it) }
 
-    fun displayName(c: Context, u: Uri): String = try {
+    fun displayName(c: Context, u: Uri): String = if (u.scheme == "file") {
+        java.io.File(u.path ?: "").name.replace(Regex("^\\d{4}_"), "")   // hämtade filer har ett löpnummer först
+    } else try {
         c.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         } ?: u.lastPathSegment ?: "Ljudbok"

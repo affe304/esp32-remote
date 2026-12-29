@@ -101,7 +101,7 @@ fun AudiobookCard() {
                 val dur = Audiobook.durationMs.coerceAtLeast(1)
                 val pos = Audiobook.positionMs
                 Text(cur.title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                if (Audiobook.fileCount > 1) Text("Fil ${Audiobook.fileNo} av ${Audiobook.fileCount}", fontSize = 13.sp)
+                Text((if (Audiobook.fileCount > 1) "Fil ${Audiobook.fileNo} av ${Audiobook.fileCount}: " else "") + Audiobook.title(ctx), fontSize = 14.sp)
                 Slider(
                     value = drag ?: (pos.toFloat() / dur), onValueChange = { drag = it },
                     onValueChangeFinished = { drag?.let { Audiobook.seekTo((it * dur).toInt()) }; drag = null }
