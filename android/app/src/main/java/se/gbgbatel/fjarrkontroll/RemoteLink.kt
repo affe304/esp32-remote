@@ -218,6 +218,7 @@ object RemoteLink {
         ble = BleClient(app)
         prefs = AppPrefs(app)
         actions = MediaActions(app, prefs)
+        try { Audiobook.followCurrent(app, prefs) } catch (e: Exception) { DebugLog.log("Bokknapp: ${e.message}") }
         remoteLabel = prefs.remoteName ?: prefs.remoteAddr
         ble.onDisconnected = {
             connected = false

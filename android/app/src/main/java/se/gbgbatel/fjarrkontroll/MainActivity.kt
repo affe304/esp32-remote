@@ -516,10 +516,10 @@ fun MainScreen(openBooks: () -> Unit) {
 
     if (bookFor >= 0) {
         val lib = remember(bookFor) { Audiobook.library(ctx) }
-        ChoiceDialog("Vilken ljudbok?", listOf("Senast spelade") + lib.map { it.title }, onDismiss = { bookFor = -1 }) { k ->
+        ChoiceDialog("Vilken ljudbok?", listOf("Den du lyssnar på (följer med till nästa bok)") + lib.map { "Alltid: ${it.title}" }, onDismiss = { bookFor = -1 }) { k ->
             val i = bookFor
             bookFor = -1
-            if (k == 0) assign(i, ButtonAction(ActionType.AUDIOBOOK, "", "senast spelade"))
+            if (k == 0) assign(i, ButtonAction(ActionType.AUDIOBOOK, "", Audiobook.CURRENT))
             else assign(i, ButtonAction(ActionType.AUDIOBOOK, Audiobook.serialize(lib[k - 1].uris), lib[k - 1].title))
         }
     }

@@ -225,11 +225,38 @@ object Audiobook {
         sp(c).edit().remove("$id.i").remove("$id.p").remove("$id.done").apply()
     }
 
+    /** Boken en knapp ska starta. Tomt val, eller en bok som inte längre finns i biblioteket, betyder den man lyssnar på nu. */
+    fun bookFor(c: Context, param: String): Book? {
+        if (!sp(c).getBoolean("splitDone", false)) upgrade(c)
+        val id = if (param.isBlank()) null else keyOf(parse(param))
+        return library(c).firstOrNull { it.id == id } ?: lastBook(c)
+    }
+
+    /**
+     * Engångsbyte: en ensam bokknapp var låst till den bok som valdes när den ställdes in och startade alltid om den.
+     * Nu följer den med till boken man lyssnar på. Har man flera bokknappar rörs bara de som pekar på en borttagen bok.
+     */
+    fun followCurrent(c: Context, prefs: AppPrefs) {
+        if (sp(c).getBoolean("followDone", false)) return
+        val ids = library(c).map { it.id }.toSet()
+        val short = (0 until 5).filter { prefs.action(it).type == ActionType.AUDIOBOOK && prefs.action(it).param.isNotBlank() }
+        val long = LONG_SLOTS.filter { s -> prefs.longAction(s)?.let { it.type == ActionType.AUDIOBOOK && it.param.isNotBlank() } == true }
+        val single = short.size + long.size == 1
+        val now = ButtonAction(ActionType.AUDIOBOOK, "", CURRENT)
+        short.forEach { if (single || keyOf(parse(prefs.action(it).param)) !in ids) prefs.setAction(it, now) }
+        long.forEach { if (single || keyOf(parse(prefs.longAction(it)!!.param)) !in ids) prefs.setLongAction(it, now) }
+        sp(c).edit().putBoolean("followDone", true).apply()
+    }
+
+    const val CURRENT = "den du lyssnar på"
+
     fun lastBook(c: Context): Book? {
         val id = sp(c).getString("last", null)
         val l = sorted(library(c))
         val at = l.indexOfFirst { it.id == id }
-        if (at < 0) return l.firstOrNull()
+        // Ingen känd senaste bok: helst en påbörjad, annars första som inte är klar.
+        if (at < 0) return l.firstOrNull { sp(c).getInt("${it.id}.p", 0) > 5000 || sp(c).getInt("${it.id}.i", 0) > 0 }
+            ?: l.firstOrNull { !sp(c).getBoolean("${it.id}.done", false) } ?: l.firstOrNull()
         // Är den senaste boken slut fortsätter knappen med nästa som inte är klar.
         if (sp(c).getBoolean("$id.done", false)) l.drop(at + 1).firstOrNull { !sp(c).getBoolean("${it.id}.done", false) }?.let { return it }
         return l[at]

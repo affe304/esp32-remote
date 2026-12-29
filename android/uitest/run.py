@@ -84,6 +84,23 @@ for n, name, scroll in (("a", "Knapptryck", 1), ("b", "Fjärrkontrollen", 1), ("
     shot(f"01{n}_{n}"); adb("input keyevent 4"); time.sleep(1)
 up()
 if tap("2"): shot("01i_knapp"); tap("Ändra"); shot("01j_funktion"); adb("input keyevent 4"); adb("input keyevent 4")
+# Bokknappen ska följa boken man lyssnar på, även om den ställdes in på en annan bok
+def buttons(acts):
+    x = "".join(f'<string name="act{i}">AUDIOBOOK&#31;{html.escape("|".join(f"file://{D}/files/books/1/" + n.replace(" ", "%20") for n in files))}&#31;{name}</string>' for i, (files, name) in acts.items())
+    open("f.xml", "w").write(f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>{x}</map>"); sh(f"adb push f.xml {D}/shared_prefs/fjarrkontroll.xml")
+    u = adb(f"stat -c %u {D}").strip(); adb(f"chown -R {u}:{u} {D}/shared_prefs; restorecon -R {D}")
+def now_book(): m = re.search(r"description=([^\n]*)", adb("dumpsys media_session").split(PKG, 1)[-1]); return m[1] if m else ""
+def press(n):
+    adb(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
+    if "Ljudböcker" in texts() and "Biblioteket" in texts(): adb("input keyevent 4"); time.sleep(1)
+    up(); tap(n); tap("Testa"); time.sleep(9)
+F2, F3 = "0001_Saga 2 - Den langa vandringen till fyren.mp3", "0002_Saga 3 - Vintern da sjon sjong.mp3"
+two = [("a", "Saga 2 - Den langa vandringen till fyren", [("s2.mp3", F2)]), ("b", "Saga 3 - Vintern da sjon sjong", [("s3.mp3", F3)])]
+for n, acts in (("låst till Saga 2", {0: ([F2], "Saga 2")}), ("kvar på gamla pp", {0: ([F2, F3], "pp"), 1: ([F2, F3], "pp")})):
+    seed(two); buttons(acts); start(); tap("Spela Saga 3"); time.sleep(3); check(f"{n}: Saga 3 spelar", playing() and "Saga 3" in now_book(), now_book())
+    adb("cmd media_session dispatch play-pause"); time.sleep(2)
+    adb(f"am force-stop {PKG}"); press("1"); check(f"{n}: knappen fortsätter Saga 3", playing() and "Saga 3" in now_book(), now_book() + str(session())); shot("02_knapp_" + n.split()[0])
+    press("1"); check(f"{n}: nästa tryck pausar Saga 3", not playing() and "Saga 3" in now_book(), now_book() + str(session()))
 seed([]); start(); shot("02_a_tomt")
 tap("Lägg till bok"); shot("02_b_lagg_till"); adb("input keyevent 4")
 seed([("x1", "pp (2 filer)", [("s2.mp3", "0001_Saga 2 - Den langa vandringen till fyren.mp3"), ("s3.mp3", "0002_Saga 3 - Vintern da sjon sjong.mp3")]),
