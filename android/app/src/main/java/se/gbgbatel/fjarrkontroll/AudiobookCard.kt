@@ -49,6 +49,12 @@ fun AudiobookCard() {
     var dlStatus by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { while (true) { delay(500); tick++ } }
 
+    fun add(title: String, uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) { RemoteLink.report("Hittade inga ljudfiler.", true); return }
+        lib = Audiobook.library(ctx).let { Audiobook.addBook(ctx, title, uris); Audiobook.library(ctx) }
+        RemoteLink.report("La till \"$title\" (${uris.size} ${if (uris.size == 1) "fil" else "filer"}).")
+    }
+
     fun fetch(url: String) {
         dlStatus = "Hämtar… 0 MB"
         scope.launch {
@@ -61,12 +67,6 @@ fun AudiobookCard() {
                 RemoteLink.report("Kunde inte hämta: ${e.message}", true)
             }
         }
-    }
-
-    fun add(title: String, uris: List<android.net.Uri>) {
-        if (uris.isEmpty()) { RemoteLink.report("Hittade inga ljudfiler.", true); return }
-        lib = Audiobook.library(ctx).let { Audiobook.addBook(ctx, title, uris); Audiobook.library(ctx) }
-        RemoteLink.report("La till \"$title\" (${uris.size} ${if (uris.size == 1) "fil" else "filer"}).")
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
