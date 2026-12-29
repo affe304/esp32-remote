@@ -376,11 +376,13 @@ object Audiobook {
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
             DebugLog.log("Ljudbok: tappade ljudfokus ($change), pausar")
+            if (change == AudioManager.AUDIOFOCUS_LOSS) focusReq = null
             pause()
         }
     }
 
     private fun requestFocus(c: Context) {
+        if (focusReq != null) return
         val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attrs())
@@ -404,7 +406,7 @@ object Audiobook {
     /** Öppnar fil nr i i listan och hoppar till ms. Måste köras utanför huvudtråden (kan ta en stund). */
     @Synchronized
     private fun load(c: Context, i: Int, posMs: Int): Boolean {
-        release(c, save = false)
+        release(c, save = false, keepFocus = true)     // ljudfokus behålls vid filbyte, annars kan spelaren pausa sig själv
         val p = MediaPlayer()
         return try {
             p.setAudioAttributes(attrs())
@@ -416,6 +418,7 @@ object Audiobook {
             p.setOnErrorListener { _, w, e -> DebugLog.log("Ljudbok: fel $w/$e"); true }
             mp = p
             index = i
+            DebugLog.log("Ljudbok: fil ${i + 1}/${files.size} från ${posMs / 1000} s")
             true
         } catch (e: Exception) {
             DebugLog.log("Ljudbok: kunde inte öppna fil: ${e.javaClass.simpleName} ${e.message}")
@@ -451,12 +454,12 @@ object Audiobook {
     }
 
     @Synchronized
-    private fun release(c: Context, save: Boolean) {
+    private fun release(c: Context, save: Boolean, keepFocus: Boolean = false) {
         saveJob?.cancel(); saveJob = null
         if (save) save(c)
         try { mp?.release() } catch (_: Exception) {}
         mp = null
-        abandonFocus(c)
+        if (!keepFocus) abandonFocus(c)
     }
 
     /**

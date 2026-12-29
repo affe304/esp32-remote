@@ -104,8 +104,10 @@ adb(f"am force-stop {PKG}"); start(); shot("10_fortsatt")
 check("minns platsen efter omstart", any("Fortsätt lyssna" in x for x in texts()), str(texts()))
 tap("Skärgårdsdeckaren"); tap("Spela"); time.sleep(2); shot("11_kapitelbok"); tap("Kapitel"); shot("12_kapitel"); adb("input keyevent 4")
 tap("Nästa kapitel"); time.sleep(1); check("nästa kapitel", any(x.startswith("Kapitel 2 av 3") for x in texts()) and playing(), str(texts()))
-for _ in range(2): tap("Framåt 30 sekunder")
-time.sleep(12); s = session(); check("fortsätter själv i nästa kapitel med samma hastighet", any(x.startswith("Kapitel 3 av 3") for x in texts()) and playing() and s[2].startswith("1.5"), str(s) + str(texts()))
+def third(n):
+    s = session(); t = texts(); check(n, any(x.startswith("Kapitel 3 av 3") for x in t) and playing() and s[2].startswith("1.5"), str(s) + str(t))
+tap("Framåt 30 sekunder"); time.sleep(40); third("kapitlet tar slut av sig själv, nästa börjar")
+tap("Kapitel"); tap("Kapitel 2"); time.sleep(1); tap("Framåt 30 sekunder"); tap("Framåt 30 sekunder"); tap("Framåt 30 sekunder"); time.sleep(3); third("hopp över kapitelgränsen fortsätter spela")
 # Dela en fil till appen, två gånger
 sh('adb push k1.mp3 "/sdcard/Music/Saga 4 - Test.mp3"'); adb("content call --uri content://media --method scan_volume --arg external_primary"); time.sleep(4)
 q = adb("content query --uri content://media/external/audio/media --projection _id:_display_name"); m = re.search(r"_id=(\d+), _display_name=Saga 4", q)
