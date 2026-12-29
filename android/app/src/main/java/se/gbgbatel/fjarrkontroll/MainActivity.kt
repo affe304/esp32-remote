@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         RemoteLink.init(this)
+        if (intent?.getStringExtra("open") == "books") openBooks = true
         setContent { AppTheme { App() } }
     }
 
@@ -93,9 +94,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        if (intent.getStringExtra("open") == "books") openBooks = true
         AppUpdate.onInstallIntent(this, intent)
     }
 }
+
+/** Ljudbokssidan visas i stället för huvudsidan (sätts också från låsskärmens spelare). */
+private var openBooks by mutableStateOf(false)
 
 private val DeviceBg = Color(0xFF111318)
 private val Ok = Color(0xFF1F9D55)
@@ -104,9 +109,13 @@ private val Bad = Color(0xFFD22B2B)
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val scheme = if (isSystemInDarkTheme())
-        darkColorScheme(primary = Color(0xFF5B92FF), background = Color(0xFF0D0F13), surface = Color(0xFF0D0F13))
+        darkColorScheme(primary = Color(0xFF5B92FF), background = Color(0xFF0D0F13), surface = Color(0xFF0D0F13),
+            surfaceContainerHighest = Color(0xFF1B1F27), surfaceContainerHigh = Color(0xFF1B1F27), surfaceContainer = Color(0xFF1B1F27), surfaceContainerLow = Color(0xFF161A21),
+            secondaryContainer = Color(0xFF2A3345), onSecondaryContainer = Color(0xFFE3EAFB), surfaceVariant = Color(0xFF2A303B))
     else
-        lightColorScheme(primary = Color(0xFF0A5CFF), background = Color(0xFFF4F5F7), surface = Color(0xFFF4F5F7))
+        lightColorScheme(primary = Color(0xFF0A5CFF), background = Color(0xFFF4F5F7), surface = Color(0xFFF4F5F7),
+            surfaceContainerHighest = Color.White, surfaceContainerHigh = Color.White, surfaceContainer = Color.White, surfaceContainerLow = Color.White,
+            secondaryContainer = Color(0xFFE1EAFF), onSecondaryContainer = Color(0xFF0B2A66), surfaceVariant = Color(0xFFE4E7EC))
     MaterialTheme(colorScheme = scheme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
@@ -123,8 +132,7 @@ data class AppEntry(val label: String, val pkg: String, val icon: ImageBitmap?)
 
 @Composable
 fun App() {
-    var books by remember { mutableStateOf(false) }
-    if (books) AudiobookScreen { books = false } else MainScreen { books = true }
+    if (openBooks) AudiobookScreen { openBooks = false } else MainScreen { openBooks = true }
 }
 
 @Composable

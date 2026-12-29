@@ -1,61 +1,39 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package se.gbgbatel.fjarrkontroll
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,61 +45,59 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Litet kort på huvudsidan som öppnar ljudboksbiblioteket. */
+/** Ögonblicksbild av spelaren, läses några gånger per sekund så att skärmen följer med. */
+private data class Now(val id: String?, val playing: Boolean, val file: Int, val pos: Map<String, Int>, val speed: Float, val sleep: Int)
+
+private fun now(c: Context, lib: List<Audiobook.Book>) = Now(
+    if (Audiobook.isLoaded) Audiobook.currentId else null, Audiobook.isPlaying, Audiobook.fileNo - 1,
+    lib.associate { it.id to Audiobook.bookPos(c, it) }, Audiobook.speedNow(c), Audiobook.sleepLeftMin()
+)
+
+private val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+
+@Composable
+private fun Ico(@DrawableRes id: Int, size: Dp = 24.dp, tint: Color = MaterialTheme.colorScheme.onSurface, modifier: Modifier = Modifier) =
+    Icon(painterResource(id), null, modifier.size(size), tint = tint)
+
+@Composable
+private fun RoundButton(label: String, size: Dp, bg: Color = Color.Transparent, enabled: Boolean = true, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) =
+    Box(
+        Modifier.size(size).clip(CircleShape).background(bg).clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center, content = content
+    )
+
+/** Kortet på huvudsidan. */
 @Composable
 fun AudiobookEntryCard(open: () -> Unit) {
     val ctx = LocalContext.current
     val n = remember { Audiobook.library(ctx).size }
-    Card(Modifier.fillMaxWidth().clickable { open() }, shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Ljudböcker", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text(
-                if (n == 0) "Spela ljudböcker som ligger på telefonen eller i en delad Dropbox-mapp." else "$n ${if (n == 1) "bok" else "böcker"} i biblioteket.",
-                fontSize = 14.sp
-            )
-            Button(onClick = open, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Öppna ljudböcker") }
+    Card(onClick = open, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Ico(R.drawable.bk_headphones, 26.dp, MaterialTheme.colorScheme.onPrimary)
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text("Ljudböcker", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(when (n) { 0 -> "Lägg till din första bok"; 1 -> "1 bok"; else -> "$n böcker" }, fontSize = 14.sp, color = muted)
+            }
+            Ico(R.drawable.bk_back, 22.dp, muted, Modifier.scale(-1f, 1f))
         }
     }
 }
 
+/** Omslag: bilden i ljudfilen, annars en färg som hör till bokens namn. */
 @Composable
-private fun TransportIcon(kind: String, size: Dp, color: Color) {
-    Canvas(Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        fun tri(x0: Float, x1: Float): Path = Path().apply {
-            moveTo(w * x0, h * 0.15f); lineTo(w * x1, h * 0.5f); lineTo(w * x0, h * 0.85f)
-            close()
-        }
-        when (kind) {
-            "play" -> drawPath(tri(0.28f, 0.86f), color)
-            "pause" -> {
-                drawRect(color, Offset(w * 0.22f, h * 0.15f), Size(w * 0.21f, h * 0.7f))
-                drawRect(color, Offset(w * 0.57f, h * 0.15f), Size(w * 0.21f, h * 0.7f))
-            }
-            "next" -> {
-                drawPath(tri(0.15f, 0.68f), color)
-                drawRect(color, Offset(w * 0.72f, h * 0.15f), Size(w * 0.13f, h * 0.7f))
-            }
-            "prev" -> {
-                drawPath(tri(0.85f, 0.32f), color)
-                drawRect(color, Offset(w * 0.15f, h * 0.15f), Size(w * 0.13f, h * 0.7f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun CoverImage(b: Audiobook.Book, size: Dp) {
+private fun Cover(b: Audiobook.Book, modifier: Modifier, corner: Dp, big: Boolean = false) {
     val ctx = LocalContext.current
     val bmp by produceState<android.graphics.Bitmap?>(null, b.id) { value = withContext(Dispatchers.IO) { Audiobook.cover(ctx, b) } }
+    val hue = ((b.title.hashCode() % 360) + 360) % 360f
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+        modifier.clip(RoundedCornerShape(corner)).background(Brush.linearGradient(listOf(Color.hsl(hue, 0.55f, 0.50f), Color.hsl((hue + 35f) % 360f, 0.60f, 0.30f)))),
         contentAlignment = Alignment.Center
     ) {
         val bm = bmp
         if (bm != null) Image(bm.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(b.title.take(1).uppercase(), fontSize = (size.value / 2).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        else Ico(R.drawable.bk_headphones, if (big) 96.dp else 28.dp, Color.White.copy(alpha = 0.92f))
     }
 }
 
@@ -129,133 +105,205 @@ private fun CoverImage(b: Audiobook.Book, size: Dp) {
 fun AudiobookScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var lib by remember { mutableStateOf(Audiobook.library(ctx)) }
+    val snack = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+    var lib by remember { mutableStateOf(Audiobook.sorted(Audiobook.library(ctx))) }
+    var state by remember { mutableStateOf(now(ctx, lib)) }
     var openId by remember { mutableStateOf<String?>(null) }
-    var tick by remember { mutableStateOf(0) }
-    var dlStatus by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var addSheet by remember { mutableStateOf(false) }
     var linkDlg by remember { mutableStateOf(false) }
-    var linkText by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { while (true) { delay(500); tick++ } }
-    LaunchedEffect(lib.size) {
-        if (lib.any { it.durs.size != it.uris.size }) {
-            withContext(Dispatchers.IO) { lib.forEach { Audiobook.ensureDurations(ctx, it) } }
-            lib = Audiobook.library(ctx)
-        }
-    }
+
+    fun reload() { lib = Audiobook.sorted(Audiobook.library(ctx)); state = now(ctx, lib) }
+    fun say(t: String) { scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(t) } }
+
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Audiobook.upgrade(ctx) }; reload() }
+    LaunchedEffect(Unit) { while (true) { state = now(ctx, lib); delay(400) } }
     BackHandler { if (openId != null) openId = null else onBack() }
 
-    fun addBook(title: String, uris: List<Uri>) {
-        if (uris.isEmpty()) { RemoteLink.report("Hittade inga ljudfiler.", true); return }
-        scope.launch {
-            withContext(Dispatchers.IO) { Audiobook.addBook(ctx, title, uris) }
-            lib = Audiobook.library(ctx)
-            RemoteLink.report("La till \"$title\" (${uris.size} ${if (uris.size == 1) "fil" else "filer"}).")
-        }
-    }
-
-    fun fetch(url: String) {
-        dlStatus = "Hämtar… 0 MB"
+    fun add(work: () -> Pair<String, List<Uri>>) {
+        busy = "Läser in …"
         scope.launch {
             try {
-                val (title, files) = withContext(Dispatchers.IO) { Audiobook.download(ctx, url) { mb -> dlStatus = "Hämtar… $mb MB" } }
-                dlStatus = "Läser in…"
-                addBook(title, files)
+                val new = withContext(Dispatchers.IO) {
+                    val (title, files) = work()
+                    if (files.isEmpty()) throw java.io.IOException("hittade inga ljudfiler")
+                    Audiobook.addBooks(ctx, title, files)
+                }
+                reload()
+                say(when (new.size) { 0 -> "Allt fanns redan i biblioteket"; 1 -> "La till ${new[0]}"; else -> "La till ${new.size} böcker" })
             } catch (e: Exception) {
-                RemoteLink.report("Kunde inte hämta: ${e.message}", true)
+                DebugLog.log("Lägg till bok: ${e.javaClass.simpleName} ${e.message}")
+                say("Det gick inte: ${e.message}")
             }
-            dlStatus = null
+            busy = null
         }
     }
 
-    fun startBook(b: Audiobook.Book) {
+    fun play(b: Audiobook.Book) {
+        if (state.id == b.id) { Audiobook.toggle(ctx); state = now(ctx, lib); return }
         scope.launch {
             val (msg, start) = withContext(Dispatchers.IO) { Audiobook.toggleBook(ctx, b.uris) }
-            if (start) Audiobook.resume(ctx) else if (msg.startsWith("Kunde")) RemoteLink.report(msg, true)
+            if (start) Audiobook.resume(ctx) else say(msg)
+            state = now(ctx, lib)
         }
     }
 
+    fun keep(u: Uri) = try { ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
-        if (picked.isNullOrEmpty()) return@rememberLauncherForActivityResult
-        for (u in picked) try { ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-        val list = Audiobook.naturalSort(ctx, picked)
-        addBook(Audiobook.cleanTitle(Audiobook.displayName(ctx, list[0])) + if (list.size > 1) " m.fl." else "", list)
+        if (picked.isNotEmpty()) { picked.forEach { keep(it) }; add { val l = Audiobook.naturalSort(ctx, picked); Audiobook.cleanTitle(Audiobook.displayName(ctx, l[0])) to l } }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree == null) return@rememberLauncherForActivityResult
-        try { ctx.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-        scope.launch {
-            val (name, files) = withContext(Dispatchers.IO) { Audiobook.folderFiles(ctx, tree) }
-            addBook(name, files)
-        }
+        if (tree != null) { keep(tree); add { Audiobook.folderFiles(ctx, tree) } }
     }
 
-    @Suppress("UNUSED_EXPRESSION") tick
     val open = lib.firstOrNull { it.id == openId }
-    val current = lib.firstOrNull { it.id == Audiobook.currentId && Audiobook.isLoaded }
-
-    if (open != null) {
-        PlayerView(open, tick, onBack = { openId = null }, onDeleted = { openId = null; lib = Audiobook.library(ctx) })
-    } else Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            val cur = lib.firstOrNull { it.id == state.id }
+            if (open == null && cur != null) MiniPlayer(cur, state, onOpen = { openId = cur.id }, onPlay = { play(cur) })
+        }
+    ) { pad ->
+        if (open != null) Player(open, state, Modifier.padding(pad), onBack = { openId = null }, onPlay = { play(open) },
+            onChanged = { reload() }, onGone = { openId = null; reload() })
+        else LazyColumn(Modifier.fillMaxSize().padding(pad), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                TextButton(onClick = onBack) { Text("‹ Tillbaka") }
-                Text("Ljudböcker", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-            }
-            if (lib.isEmpty()) item { Text("Inga böcker än. Lägg till en med knapparna längst ner.", fontSize = 15.sp) }
-            items(lib, key = { it.id }) { b ->
-                BookRow(b, tick) {
-                    openId = b.id
-                    if (!(b.id == Audiobook.currentId && Audiobook.isLoaded)) startBook(b)
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RoundButton("Tillbaka", 48.dp, onClick = onBack) { Ico(R.drawable.bk_back) }
+                    Text("Ljudböcker", Modifier.weight(1f).padding(start = 6.dp), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    RoundButton("Lägg till bok", 48.dp, MaterialTheme.colorScheme.primary, enabled = busy == null, onClick = { addSheet = true }) {
+                        Ico(R.drawable.bk_add, tint = MaterialTheme.colorScheme.onPrimary)
+                    }
                 }
             }
-            item {
+            busy?.let { t -> item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Lägg till bok", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        dlStatus?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { filePicker.launch(arrayOf("audio/*", "application/octet-stream")) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Filer") }
-                            OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Mapp") }
-                        }
-                        OutlinedButton(onClick = { linkDlg = true }, enabled = dlStatus == null, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Hämta från länk (Dropbox m.fl.)") }
-                        Text(
-                            "Filerna spelas från telefonen. Vill du starta en bok med en knapp på fjärren: välj funktionen \"Ljudbok från telefonen\" på knappen.",
-                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                        )
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(t, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
-            }
-        }
-        if (current != null) {
-            Surface(Modifier.fillMaxWidth().clickable { openId = current.id }, tonalElevation = 4.dp) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CoverImage(current, 44.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(current.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(Audiobook.title(ctx), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
-                    }
-                    Box(
-                        Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { Audiobook.toggle(ctx) },
-                        contentAlignment = Alignment.Center
-                    ) { TransportIcon(if (Audiobook.isPlaying) "pause" else "play", 24.dp, MaterialTheme.colorScheme.onPrimary) }
-                }
-            }
+            } }
+            if (lib.isEmpty() && busy == null) item { Empty { addSheet = true } }
+            val last = lib.firstOrNull { it.id == Audiobook.lastId(ctx) }
+            val lastPos = last?.let { state.pos[it.id] } ?: 0
+            if (last != null && state.id == null && lastPos >= 5000 && lastPos < last.totalMs)
+                item { ContinueCard(last, lastPos, onOpen = { openId = last.id }, onPlay = { play(last) }) }
+            if (lib.isNotEmpty()) item { Text("Biblioteket", Modifier.padding(top = 10.dp, start = 4.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = muted) }
+            items(lib, key = { it.id }) { b -> BookRow(b, state, onOpen = { openId = b.id }, onPlay = { play(b) }) }
         }
     }
 
-    if (linkDlg) androidx.compose.ui.window.Dialog(onDismissRequest = { linkDlg = false }) {
-        Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Hämta från länk", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("Klistra in en delad länk till en ljudfil eller en delad mapp i Dropbox. Filerna hämtas till telefonen en gång, sedan behövs inget internet.", fontSize = 14.sp)
-                androidx.compose.material3.OutlinedTextField(value = linkText, onValueChange = { linkText = it }, label = { Text("Länk") }, modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { linkDlg = false }) { Text("Avbryt") }
-                    Button(onClick = {
-                        val u = linkText.trim(); linkDlg = false
-                        if (u.startsWith("http")) { linkText = ""; fetch(u) } else RemoteLink.report("Länken måste börja med https", true)
-                    }) { Text("Hämta") }
+    if (addSheet) ModalBottomSheet(onDismissRequest = { addSheet = false }) {
+        Text("Lägg till bok", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        SheetRow(R.drawable.bk_link, "Delad länk", "Hämta en fil eller hel mapp från Dropbox") { addSheet = false; linkDlg = true }
+        SheetRow(R.drawable.bk_folder, "Mapp på telefonen", "Alla ljudfiler i mappen") { addSheet = false; folderPicker.launch(null) }
+        SheetRow(R.drawable.bk_note, "Ljudfiler på telefonen", "Välj en eller flera") { addSheet = false; filePicker.launch(arrayOf("audio/*", "application/octet-stream")) }
+        Spacer(Modifier.height(24.dp))
+    }
+    if (linkDlg) TextDialog("Delad länk", "Klistra in länken", "", "Hämta", "Böckerna sparas på telefonen. Hämtar du samma mapp igen läggs bara nya böcker till.", { linkDlg = false }) { t ->
+        linkDlg = false
+        if (!t.startsWith("http")) say("Länken måste börja med https")
+        else { add { Audiobook.download(ctx, t) { mb -> busy = "Hämtar … $mb MB" } } }
+    }
+}
+
+@Composable
+private fun Empty(onAdd: () -> Unit) = Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+        Ico(R.drawable.bk_headphones, 48.dp, MaterialTheme.colorScheme.onSecondaryContainer)
+    }
+    Text("Inga böcker än", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Text("Hämta från en delad Dropbox-mapp eller välj filer på telefonen.", fontSize = 15.sp, color = muted, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
+    Button(onClick = onAdd, modifier = Modifier.height(50.dp)) { Text("Lägg till bok", fontSize = 16.sp) }
+}
+
+@Composable
+private fun SheetRow(@DrawableRes icon: Int, title: String, sub: String?, selected: Boolean = false, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Ico(icon, tint = if (selected) MaterialTheme.colorScheme.primary else muted)
+        Column(Modifier.padding(start = 18.dp)) {
+            Text(title, fontSize = 17.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = if (selected) MaterialTheme.colorScheme.primary else Color.Unspecified)
+            if (sub != null) Text(sub, fontSize = 14.sp, color = muted)
+        }
+    }
+
+@Composable
+private fun TextDialog(title: String, label: String, initial: String, ok: String, note: String?, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    var t by remember { mutableStateOf(initial) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(t, { t = it }, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (note != null) Text(note, fontSize = 14.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onOk(t.trim()) }, enabled = t.isNotBlank()) { Text(ok) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Avbryt") } })
+}
+
+private fun left(b: Audiobook.Book, pos: Int): String = when {
+    b.durs.isEmpty() -> "Läser in längd …"
+    b.totalMs == 0 -> "Kan inte spelas"
+    pos >= b.totalMs -> "Klar"
+    pos < 5000 -> Audiobook.fmtHm(b.totalMs)
+    else -> "${Audiobook.fmtHm(b.totalMs - pos)} kvar"
+}
+
+@Composable
+private fun Bar(frac: Float) = Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+}
+
+@Composable
+private fun BookRow(b: Audiobook.Book, s: Now, onOpen: () -> Unit, onPlay: () -> Unit) {
+    val pos = s.pos[b.id] ?: 0
+    val cur = s.id == b.id
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(b, Modifier.size(64.dp), 10.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(b.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = if (cur) MaterialTheme.colorScheme.primary else Color.Unspecified)
+                Text(left(b, pos) + if (b.uris.size > 1) " · ${b.uris.size} kapitel" else "", fontSize = 13.sp, color = muted)
+                if (pos >= 5000 && pos < b.totalMs) Bar(pos.toFloat() / b.totalMs)
+            }
+            val on = cur && s.playing
+            RoundButton(if (on) "Pausa ${b.title}" else "Spela ${b.title}", 48.dp, MaterialTheme.colorScheme.secondaryContainer, onClick = onPlay) {
+                Ico(if (on) R.drawable.bk_pause else R.drawable.bk_play, 26.dp, MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueCard(b: Audiobook.Book, pos: Int, onOpen: () -> Unit, onPlay: () -> Unit) =
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(b, Modifier.size(84.dp), 12.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Fortsätt lyssna", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(b.title, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(left(b, pos), fontSize = 13.sp, color = muted)
+            }
+            RoundButton("Fortsätt spela ${b.title}", 56.dp, MaterialTheme.colorScheme.primary, onClick = onPlay) { Ico(R.drawable.bk_play, 32.dp, MaterialTheme.colorScheme.onPrimary) }
+        }
+    }
+
+@Composable
+private fun MiniPlayer(b: Audiobook.Book, s: Now, onOpen: () -> Unit, onPlay: () -> Unit) {
+    val pos = s.pos[b.id] ?: 0
+    Surface(onClick = onOpen, color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 12.dp) {
+        Column(Modifier.navigationBarsPadding()) {
+            Bar(if (b.totalMs > 0) pos.toFloat() / b.totalMs else 0f)
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Cover(b, Modifier.size(48.dp), 8.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(b.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(left(b, pos), fontSize = 13.sp, color = muted)
+                }
+                RoundButton(if (s.playing) "Paus" else "Spela", 48.dp, MaterialTheme.colorScheme.primary, onClick = onPlay) {
+                    Ico(if (s.playing) R.drawable.bk_pause else R.drawable.bk_play, 28.dp, MaterialTheme.colorScheme.onPrimary)
                 }
             }
         }
@@ -263,128 +311,135 @@ fun AudiobookScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun BookRow(b: Audiobook.Book, tick: Int, onClick: () -> Unit) {
-    @Suppress("UNUSED_EXPRESSION") tick
-    val ctx = LocalContext.current
-    val total = b.totalMs
-    val pos = Audiobook.bookPos(ctx, b)
-    val isCur = b.id == Audiobook.currentId && Audiobook.isLoaded
-    Card(Modifier.fillMaxWidth().clickable { onClick() }, shape = RoundedCornerShape(16.dp)) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            CoverImage(b, 72.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text((if (isCur && Audiobook.isPlaying) "▶ " else "") + b.title, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${b.uris.size} ${if (b.uris.size == 1) "fil" else "filer"}" + if (total > 0) " · ${Audiobook.fmtHm(total)}" else "",
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                )
-                if (total > 0) {
-                    LinearProgressIndicator(progress = { (pos.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                    Text(
-                        when {
-                            pos >= total -> "Klar"
-                            pos < 5000 -> "Inte påbörjad"
-                            else -> "${Audiobook.fmtHm(total - pos)} kvar"
-                        },
-                        fontSize = 13.sp
-                    )
-                }
-            }
-        }
+private fun Jump(forward: Boolean, enabled: Boolean, onClick: () -> Unit) =
+    RoundButton(if (forward) "Framåt 30 sekunder" else "Bakåt 30 sekunder", 64.dp, enabled = enabled, onClick = onClick) {
+        val c = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.35f)
+        Ico(R.drawable.bk_replay, 48.dp, c, if (forward) Modifier.scale(-1f, 1f) else Modifier)
+        Text("30", Modifier.padding(top = 5.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c)
     }
-}
 
 @Composable
-private fun PlayerView(book: Audiobook.Book, tick: Int, onBack: () -> Unit, onDeleted: () -> Unit) {
+private fun Tool(label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier, top: @Composable () -> Unit) =
+    Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) { top() }
+        Text(label, fontSize = 13.sp, color = if (active) MaterialTheme.colorScheme.primary else muted)
+    }
+
+private fun speedText(f: Float) = (if (f % 1f == 0f) f.toInt().toString() else f.toString().replace('.', ',')) + "×"
+
+@Composable
+private fun Player(b: Audiobook.Book, s: Now, modifier: Modifier, onBack: () -> Unit, onPlay: () -> Unit, onChanged: () -> Unit, onGone: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var drag by remember { mutableStateOf<Float?>(null) }
-    var speedDlg by remember { mutableStateOf(false) }
-    var sleepDlg by remember { mutableStateOf(false) }
-    var delDlg by remember { mutableStateOf(false) }
-    @Suppress("UNUSED_EXPRESSION") tick
-    val loaded = book.id == Audiobook.currentId && Audiobook.isLoaded
-    val useBook = book.totalMs > 0
-    val dur = (if (useBook) book.totalMs else Audiobook.durationMs).coerceAtLeast(1)
-    val pos = if (useBook) Audiobook.bookPos(ctx, book) else Audiobook.positionMs
-    val frac = drag ?: (pos.toFloat() / dur).coerceIn(0f, 1f)
-    val shown = (frac * dur).toInt()
-    val speed = Audiobook.speedNow(ctx)
+    var drag by remember(b.id) { mutableStateOf<Float?>(null) }
+    var sheet by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    val cur = s.id == b.id
+    val playing = cur && s.playing
+    val multi = b.uris.size > 1
+    val total = b.totalMs.coerceAtLeast(1)
+    val frac = drag ?: ((s.pos[b.id] ?: 0).toFloat() / total).coerceIn(0f, 1f)
+    val shown = (frac * total).toInt()
+    // Visa kapitlet för den plats som syns, även medan man drar i reglaget
+    var chapter = 0
+    run { var r = shown; while (chapter < b.durs.size - 1 && r >= b.durs[chapter]) { r -= b.durs[chapter]; chapter++ } }
+    val names = remember(b.id) { b.uris.map { Audiobook.cleanTitle(Audiobook.displayName(ctx, it)) } }
+    fun io(f: () -> Unit) { scope.launch(Dispatchers.IO) { f() } }
 
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(Modifier.fillMaxWidth()) { TextButton(onClick = onBack) { Text("‹ Biblioteket") } }
-        CoverImage(book, 240.dp)
-        Text(book.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        if (loaded) Text(
-            (if (Audiobook.fileCount > 1) "Fil ${Audiobook.fileNo} av ${Audiobook.fileCount}: " else "") + Audiobook.title(ctx),
-            fontSize = 14.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-        )
-        Slider(
-            value = frac, onValueChange = { drag = it },
-            onValueChangeFinished = {
-                val target = ((drag ?: frac) * dur).toInt()
-                drag = null
-                scope.launch(Dispatchers.IO) { if (useBook) Audiobook.seekTotal(ctx, book, target) else Audiobook.seekTo(target) }
-            }
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(Audiobook.fmt(shown), fontSize = 13.sp)
-            Text("−" + Audiobook.fmt((dur - shown).coerceAtLeast(0)), fontSize = 13.sp)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(CircleShape).clickable { scope.launch(Dispatchers.IO) { Audiobook.skipFile(ctx, -1) } }, contentAlignment = Alignment.Center) {
-                TransportIcon("prev", 30.dp, MaterialTheme.colorScheme.onSurface)
-            }
-            Box(Modifier.size(56.dp).clip(CircleShape).border(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), CircleShape).clickable { Audiobook.seekBy(-30_000) }, contentAlignment = Alignment.Center) {
-                Text("−30", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-            Box(Modifier.size(76.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable {
-                if (loaded) Audiobook.toggle(ctx)
-                else scope.launch {
-                    val (_, start) = withContext(Dispatchers.IO) { Audiobook.toggleBook(ctx, book.uris) }
-                    if (start) Audiobook.resume(ctx)
+    Column(modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton("Till biblioteket", 48.dp, onClick = onBack) { Ico(R.drawable.bk_back) }
+            Spacer(Modifier.weight(1f))
+            Box {
+                RoundButton("Fler val", 48.dp, onClick = { menu = true }) { Ico(R.drawable.bk_more) }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Byt namn") }, { menu = false; sheet = "name" })
+                    if (multi) DropdownMenuItem({ Text("Gör varje fil till en egen bok") }, { menu = false; scope.launch { withContext(Dispatchers.IO) { Audiobook.split(ctx, b.id) }; onGone() } })
+                    DropdownMenuItem({ Text("Ta bort") }, { menu = false; sheet = "del" })
                 }
-            }, contentAlignment = Alignment.Center) {
-                TransportIcon(if (loaded && Audiobook.isPlaying) "pause" else "play", 40.dp, MaterialTheme.colorScheme.onPrimary)
-            }
-            Box(Modifier.size(56.dp).clip(CircleShape).border(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), CircleShape).clickable { Audiobook.seekBy(30_000) }, contentAlignment = Alignment.Center) {
-                Text("+30", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-            Box(Modifier.size(52.dp).clip(CircleShape).clickable { scope.launch(Dispatchers.IO) { Audiobook.skipFile(ctx, 1) } }, contentAlignment = Alignment.Center) {
-                TransportIcon("next", 30.dp, MaterialTheme.colorScheme.onSurface)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { speedDlg = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-                Text("Hastighet ${speed.toString().replace('.', ',')}×")
-            }
-            OutlinedButton(onClick = { sleepDlg = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-                val left = Audiobook.sleepLeftMin()
-                Text(if (left > 0) "Sovtimer $left min" else "Sovtimer")
-            }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            val d = minOf(maxWidth, maxHeight, 340.dp)
+            Cover(b, Modifier.shadow(18.dp, RoundedCornerShape(24.dp)).size(d), 24.dp, big = true)
         }
-        TextButton(onClick = { delDlg = true }) { Text("Ta bort ur biblioteket") }
+        Text(b.title, Modifier.fillMaxWidth().padding(top = 12.dp), fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (multi) Text("Kapitel ${chapter + 1} av ${b.uris.size} · ${names[chapter]}", Modifier.padding(top = 6.dp), fontSize = 15.sp, color = muted, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+
+        Slider(frac, { drag = it }, Modifier.fillMaxWidth().padding(top = 14.dp).semantics { contentDescription = "Plats i boken" }, enabled = b.totalMs > 0,
+            onValueChangeFinished = {
+                val target = ((drag ?: frac) * total).toInt()
+                scope.launch { withContext(Dispatchers.IO) { Audiobook.seekTotal(ctx, b, target) }; delay(450); drag = null }
+            },
+            thumb = { Box(Modifier.size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)) },
+            track = { Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                Box(Modifier.fillMaxWidth(it.value).fillMaxHeight().background(MaterialTheme.colorScheme.primary)) } })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(Audiobook.fmt(shown), fontSize = 14.sp, color = muted)
+            Text("−" + Audiobook.fmt(total - shown), fontSize = 14.sp, color = muted)
+        }
+
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = if (multi) Arrangement.SpaceBetween else Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            if (multi) RoundButton("Föregående kapitel", 48.dp, enabled = cur, onClick = { io { Audiobook.skipFile(ctx, -1) } }) { Ico(R.drawable.bk_prev, 32.dp, if (cur) MaterialTheme.colorScheme.onSurface else muted) }
+            Jump(false, cur) { io { Audiobook.seekBy(-30_000) } }
+            RoundButton(if (playing) "Paus" else "Spela", 84.dp, MaterialTheme.colorScheme.primary, onClick = onPlay) {
+                Ico(if (playing) R.drawable.bk_pause else R.drawable.bk_play, 48.dp, MaterialTheme.colorScheme.onPrimary)
+            }
+            Jump(true, cur) { io { Audiobook.seekBy(30_000) } }
+            if (multi) RoundButton("Nästa kapitel", 48.dp, enabled = cur, onClick = { io { Audiobook.skipFile(ctx, 1) } }) { Ico(R.drawable.bk_next, 32.dp, if (cur) MaterialTheme.colorScheme.onSurface else muted) }
+        }
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            Tool("Hastighet", s.speed != 1f, { sheet = "speed" }, Modifier.weight(1f)) {
+                Text(speedText(s.speed), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (s.speed != 1f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            }
+            Tool(if (s.sleep > 0) "${s.sleep} min kvar" else "Sovtimer", s.sleep > 0, { sheet = "sleep" }, Modifier.weight(1f)) {
+                Ico(R.drawable.bk_moon, tint = if (s.sleep > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            }
+            if (multi) Tool("Kapitel", false, { sheet = "chapters" }, Modifier.weight(1f)) { Ico(R.drawable.bk_list) }
+        }
     }
 
-    if (speedDlg) {
-        val opts = listOf(0.8f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-        ChoiceDialog("Hastighet", opts.map { it.toString().replace('.', ',') + "×" }, onDismiss = { speedDlg = false }) { k ->
-            Audiobook.setSpeed(ctx, opts[k]); speedDlg = false
+    when (sheet) {
+        "speed" -> ModalBottomSheet({ sheet = "" }) {
+            Text("Hastighet", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            listOf(0.8f, 1f, 1.25f, 1.5f, 1.75f, 2f).chunked(3).forEach { r ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    r.forEach { f -> Choice(speedText(f), f == s.speed, Modifier.weight(1f)) { Audiobook.setSpeed(ctx, f); sheet = "" } }
+                }
+            }
+            Spacer(Modifier.height(28.dp))
         }
-    }
-    if (sleepDlg) {
-        val opts = listOf(0, 15, 30, 45, 60, 90)
-        ChoiceDialog("Sovtimer", opts.map { if (it == 0) "Av" else "$it minuter" }, onDismiss = { sleepDlg = false }) { k ->
-            Audiobook.setSleep(opts[k]); sleepDlg = false
+        "sleep" -> ModalBottomSheet({ sheet = "" }) {
+            Text("Sovtimer", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            listOf(0, 10, 15, 30, 45, 60).chunked(3).forEach { r ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    r.forEach { m -> Choice(if (m == 0) "Av" else "$m min", m == 0 && s.sleep == 0, Modifier.weight(1f)) { Audiobook.setSleep(m); sheet = "" } }
+                }
+            }
+            Spacer(Modifier.height(28.dp))
         }
-    }
-    if (delDlg) ChoiceDialog("Ta bort \"${book.title}\" ur biblioteket? Filerna i Dropbox och på telefonen påverkas inte.", listOf("Ta bort"), onDismiss = { delDlg = false }) {
-        delDlg = false
-        Audiobook.removeBook(ctx, book.id)
-        onDeleted()
+        "chapters" -> ModalBottomSheet({ sheet = "" }) {
+            Text("Kapitel", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            LazyColumn(contentPadding = PaddingValues(bottom = 28.dp)) {
+                itemsIndexed(names) { i, n ->
+                    SheetRow(if (i == chapter) R.drawable.bk_play else R.drawable.bk_note, n, Audiobook.fmt(b.durs.getOrElse(i) { 0 }), i == chapter) {
+                        sheet = ""
+                        if (cur) io { Audiobook.goToFile(ctx, i) }
+                        else scope.launch { withContext(Dispatchers.IO) { Audiobook.seekTotal(ctx, b, b.durs.take(i).sum()) }; onPlay() }
+                    }
+                }
+            }
+        }
+        "name" -> TextDialog("Byt namn", "Bokens namn", b.title, "Spara", null, { sheet = "" }) { sheet = ""; Audiobook.rename(ctx, b.id, it); onChanged() }
+        "del" -> AlertDialog({ sheet = "" }, title = { Text("Ta bort boken?") },
+            text = { Text(if (b.uris.all { it.scheme == "file" }) "${b.title} raderas från telefonen. Originalet i Dropbox påverkas inte." else "${b.title} tas bort ur biblioteket. Ljudfilerna ligger kvar på telefonen.") },
+            confirmButton = { TextButton({ sheet = ""; Audiobook.removeBook(ctx, b.id); onGone() }) { Text("Ta bort", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ sheet = "" }) { Text("Avbryt") } })
     }
 }
+
+@Composable
+private fun Choice(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) =
+    Box(modifier.height(56.dp).clip(RoundedCornerShape(14.dp)).background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+    }

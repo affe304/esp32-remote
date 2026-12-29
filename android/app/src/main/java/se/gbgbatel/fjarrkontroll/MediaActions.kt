@@ -93,7 +93,7 @@ class MediaActions(private val ctx: Context, private val prefs: AppPrefs) {
     }
 
     private fun controllers(): List<MediaController> =
-        try { msm.getActiveSessions(listener) } catch (e: SecurityException) { emptyList() }
+        try { msm.getActiveSessions(listener).filter { it.packageName != ctx.packageName } } catch (e: SecurityException) { emptyList() }
 
     private fun controllerFor(pkg: String?): MediaController? =
         pkg?.let { p -> controllers().firstOrNull { it.packageName == p } }

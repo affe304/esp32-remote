@@ -1,0 +1,79 @@
+"""Kör ljudboksspelaren i en emulator: lägger in böcker, trycker runt, tar skärmbilder och kontrollerar läget."""
+import subprocess, time, re, os, html, sys
+PKG = "se.gbgbatel.fjarrkontroll"; D = f"/data/data/{PKG}"; OUT = "shots"; os.makedirs(OUT, exist_ok=True)
+log = open(f"{OUT}/logg.txt", "w"); bad = []
+def sh(c, **k): return subprocess.run(c, shell=True, capture_output=True, text=True, **k).stdout
+def adb(c): return sh(f'adb shell "{c}"')
+def note(*a): print(*a, flush=True); print(*a, file=log, flush=True)
+def check(n, ok, extra=""):
+    note("OK " if ok else "FEL", n, extra)
+    if not ok: bad.append(n)
+def shot(n): time.sleep(1.2); sh(f"adb exec-out screencap -p > {OUT}/{n}.png")
+def nodes():
+    for _ in range(6):
+        adb("rm -f /sdcard/u.xml"); adb("uiautomator dump /sdcard/u.xml"); x = adb("cat /sdcard/u.xml")
+        if "<node" in x: break
+        time.sleep(1)
+    r = []
+    for m in re.finditer(r"<node [^>]*>", x):
+        g = lambda k: html.unescape((re.search(rf' {k}="([^"]*)"', m[0]) or [0, ""])[1])
+        b = list(map(int, re.findall(r"\d+", g("bounds"))))
+        if len(b) == 4: r.append((g("text"), g("content-desc"), b))
+    return r
+def texts(): return [t or d for t, d, _ in nodes() if t or d]
+def tap(name):
+    for t, d, b in nodes():
+        if t == name or d == name or t.startswith(name) or d.startswith(name):
+            adb(f"input tap {(b[0]+b[2])//2} {(b[1]+b[3])//2}"); time.sleep(1); return True
+    check(f"hittar '{name}'", False, str(texts())); return False
+def session():
+    x = adb("dumpsys media_session"); i = x.find("ljudbok " + PKG)
+    if i < 0: i = x.find(PKG + "/ljudbok")
+    m = re.search(r"state=PlaybackState \{state=(\w+)(?:\((\d)\))?, position=(\d+).*?speed=([\d.]+)", x[i:] if i >= 0 else "")
+    return (m[2] or m[1], int(m[3]), m[4]) if m else None
+def playing(): s = session(); return bool(s) and s[0] in ("3", "PLAYING")
+
+apk = sys.argv[1]
+sh("adb root"); time.sleep(4); sh("adb wait-for-device")
+note(sh(f"adb install -g {apk}"))
+def seed(books, dark="no"):
+    adb(f"am force-stop {PKG}"); adb(f"cmd uimode night {dark}")
+    uid = re.search(r"userId=(\d+)", adb(f"dumpsys package {PKG}"))[1]
+    adb(f"rm -rf {D}/files/books {D}/shared_prefs/audiobook.xml; mkdir -p {D}/files/books/1 {D}/shared_prefs")
+    import json
+    lib = []
+    for bid, title, files in books:
+        uris = []
+        for loc, name in files:
+            sh(f'adb push "{loc}" "{D}/files/books/1/{name}"'); uris.append(f"file://{D}/files/books/1/" + name.replace(" ", "%20"))
+        lib.append(dict(id=bid, title=title, uris="|".join(uris)))
+    open("a.xml", "w").write(f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><string name=\"library\">{html.escape(json.dumps(lib))}</string></map>")
+    sh(f"adb push a.xml {D}/shared_prefs/audiobook.xml")
+    adb(f"chown -R {uid}:{uid} {D}/files {D}/shared_prefs; restorecon -R {D}")
+def start(): adb(f"am start -W -n {PKG}/.MainActivity --es open books"); time.sleep(5)
+
+adb(f"am start -W -n {PKG}/.MainActivity"); time.sleep(8); shot("00_huvudsida")
+seed([]); start(); shot("01_tomt")
+tap("Lägg till bok"); shot("02_lagg_till"); adb("input keyevent 4")
+seed([("x1", "pp (2 filer)", [("s2.mp3", "0001_Saga 2 - Den langa vandringen till fyren.mp3"), ("s3.mp3", "0002_Saga 3 - Vintern da sjon sjong.mp3")]),
+      ("x2", "Skärgårdsdeckaren", [("k1.mp3", "0003_Kapitel 1.mp3"), ("k2.mp3", "0004_Kapitel 2.mp3"), ("k3.mp3", "0005_Kapitel 3.mp3")])])
+start(); time.sleep(4); t = texts(); shot("03_bibliotek")
+check("sagorna är egna böcker med rätt namn", any(x == "Saga 2 - Den langa vandringen till fyren" for x in t) and any(x == "Saga 3 - Vintern da sjon sjong" for x in t) and not any("pp" == x[:2] for x in t), str(t))
+tap("Spela Saga 2"); time.sleep(3); check("spelar från listan", playing(), str(session())); shot("04_mini")
+adb(f"am start -n {PKG}/.MainActivity"); tap("Saga 2"); shot("05_spelare")
+for _ in range(3): tap("Framåt 30 sekunder")
+s = session(); check("hoppar framåt", s and 88000 < s[1] < 130000, str(s))
+tap("Hastighet"); shot("06_hastighet"); tap("1,5×"); time.sleep(1); s = session(); check("hastighet 1,5", s and s[2].startswith("1.5"), str(s))
+tap("Sovtimer"); shot("07_sovtimer"); tap("15 min"); shot("08_spelare_aktiv")
+adb("cmd statusbar expand-notifications"); shot("09_avisering"); adb("cmd statusbar collapse")
+adb("input keyevent 26"); time.sleep(2); check("spelar med släckt skärm", playing()); adb("input keyevent 85"); time.sleep(2)
+check("hörlursknappen pausar", not playing(), str(session())); adb("input keyevent 224"); adb("wm dismiss-keyguard"); time.sleep(1)
+adb(f"am force-stop {PKG}"); start(); shot("10_fortsatt")
+check("minns platsen efter omstart", any("Fortsätt lyssna" in x for x in texts()), str(texts()))
+tap("Skärgårdsdeckaren"); tap("Spela"); time.sleep(2); shot("11_kapitelbok"); tap("Kapitel"); shot("12_kapitel"); adb("input keyevent 4")
+tap("Nästa kapitel"); time.sleep(1); check("nästa kapitel", any(x.startswith("Kapitel 2 av 3") for x in texts()) and playing(), str(texts()))
+for _ in range(2): tap("Framåt 30 sekunder")
+time.sleep(12); s = session(); check("fortsätter själv i nästa kapitel med samma hastighet", any(x.startswith("Kapitel 3 av 3") for x in texts()) and playing() and s[2].startswith("1.5"), str(s) + str(texts()))
+adb("cmd uimode night yes"); time.sleep(3); shot("13_mork_spelare"); start(); adb("input keyevent 4"); shot("14_mork_bibliotek")
+crash = sh("adb logcat -d -b crash"); check("ingen krasch", PKG not in crash, crash[-1500:])
+note("RESULTAT:", "allt OK" if not bad else f"{len(bad)} fel: {bad}")

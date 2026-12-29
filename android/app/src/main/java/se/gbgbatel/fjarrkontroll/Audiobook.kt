@@ -95,25 +95,90 @@ object Audiobook {
         } catch (e: Exception) { null }
     }
 
-    fun addBook(c: Context, title: String, uris: List<Uri>): Book {
-        val b = Book(keyOf(uris), title, uris, durations(c, uris))
-        saveLibrary(c, library(c).filter { it.id != b.id } + b)
-        return b
+    /** Några få långa filer i en mapp är separata böcker (sagor), många korta är kapitel i samma bok. */
+    private fun looksSeparate(durs: List<Int>) = durs.size in 2..40 && durs.all { it > 0 } && durs.average() >= 20 * 60_000
+
+    private fun fileTitle(c: Context, u: Uri) = cleanTitle(displayName(c, u))
+
+    /**
+     * Lägger till filer som en bok, eller som en bok per fil när de ser ut att vara separata böcker.
+     * En hämtad bok som redan finns (samma namn) behålls med sin plats, och den nya kopian raderas.
+     * Returnerar titlarna på det som faktiskt är nytt. Körs på bakgrundstråd.
+     */
+    @Synchronized
+    fun addBooks(c: Context, title: String, uris: List<Uri>): List<String> {
+        val durs = durations(c, uris)
+        val new = if (looksSeparate(durs) || uris.size == 1)
+            uris.mapIndexed { i, u -> Book(keyOf(listOf(u)), fileTitle(c, u), listOf(u), listOf(durs[i])) }
+        else listOf(Book(keyOf(uris), title, uris, durs))
+        val old = library(c)
+        val added = new.filter { n ->
+            val dup = old.any { it.id == n.id || (it.title == n.title && it.uris.size == n.uris.size && it.totalMs == n.totalMs) }
+            if (dup && old.none { it.id == n.id }) deleteOwnFiles(n)
+            !dup
+        }
+        saveLibrary(c, old + added)
+        return added.map { it.title }
+    }
+
+    fun sorted(l: List<Book>) = l.sortedBy { it.title.lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }
+
+    fun lastId(c: Context): String? = sp(c).getString("last", null)
+
+    fun rename(c: Context, id: String, title: String) =
+        saveLibrary(c, library(c).map { if (it.id == id) it.copy(title = title) else it })
+
+    /** Gör varje fil till en egen bok. Platsen i den fil man var i följer med. */
+    @Synchronized
+    fun split(c: Context, id: String) {
+        val l = library(c)
+        val b = l.firstOrNull { it.id == id } ?: return
+        if (b.uris.size < 2) return
+        if (id == key) { pause(); release(c, save = false); owns = false; key = "" }
+        val s = sp(c)
+        val at = s.getInt("$id.i", 0)
+        val e = s.edit()
+        val parts = b.uris.mapIndexed { i, u ->
+            val k = keyOf(listOf(u))
+            if (i == at) e.putInt("$k.p", s.getInt("$id.p", 0))
+            if (i < at) e.putBoolean("$k.done", true)
+            if (i == at && s.getString("last", null) == id) e.putString("last", k)
+            Book(k, fileTitle(c, u), listOf(u), listOf(b.durs.getOrElse(i) { 0 }))
+        }
+        e.remove("$id.i").remove("$id.p").remove("$id.done").apply()
+        saveLibrary(c, l.flatMap { if (it.id == id) parts else listOf(it) })
+    }
+
+    /** Fyller i längder som saknas och delar upp mappar som lades in innan appen kunde skilja på bok och kapitel. */
+    fun upgrade(c: Context) {
+        library(c).forEach { ensureDurations(c, it) }
+        if (!sp(c).getBoolean("splitDone", false)) {
+            library(c).filter { looksSeparate(it.durs) }.forEach { split(c, it.id) }
+            sp(c).edit().putBoolean("splitDone", true).apply()
+        }
+    }
+
+    private fun deleteOwnFiles(b: Book) = b.uris.forEach { u ->
+        if (u.scheme == "file") try {
+            java.io.File(u.path!!).let { f -> f.delete(); f.parentFile?.takeIf { it.listFiles()?.isEmpty() == true }?.delete() }
+        } catch (_: Exception) {}
     }
 
     fun removeBook(c: Context, id: String) {
-        if (id == key) { release(c, save = false); owns = false; key = "" }
-        library(c).firstOrNull { it.id == id }?.uris?.forEach { u ->
-            if (u.scheme == "file") try { java.io.File(u.path!!).let { f -> f.delete(); f.parentFile?.takeIf { it.listFiles()?.isEmpty() == true }?.delete() } } catch (_: Exception) {}
-        }
+        if (id == key) { release(c, save = false); owns = false; key = ""; BookSession.update(c) }
+        library(c).firstOrNull { it.id == id }?.let { deleteOwnFiles(it) }
         saveLibrary(c, library(c).filter { it.id != id })
-        sp(c).edit().remove("$id.i").remove("$id.p").apply()
+        sp(c).edit().remove("$id.i").remove("$id.p").remove("$id.done").apply()
     }
 
     fun lastBook(c: Context): Book? {
         val id = sp(c).getString("last", null)
-        val l = library(c)
-        return l.firstOrNull { it.id == id } ?: l.lastOrNull()
+        val l = sorted(library(c))
+        val at = l.indexOfFirst { it.id == id }
+        if (at < 0) return l.firstOrNull()
+        // Är den senaste boken slut fortsätter knappen med nästa som inte är klar.
+        if (sp(c).getBoolean("$id.done", false)) l.drop(at + 1).firstOrNull { !sp(c).getBoolean("${it.id}.done", false) }?.let { return it }
+        return l[at]
     }
 
     /** Ljudfilerna i en mapp (Storage Access Framework-träd), i filnamnsordning. Returnerar (mappnamn, filer). */
@@ -205,7 +270,7 @@ object Audiobook {
                             result += f
                         } else if (!e.isDirectory) skipped += base
                     }
-                    RemoteLink.report("Zip: ${result.size} filer: " + result.joinToString(", ") { it.name.drop(5) } + if (skipped.isNotEmpty()) ". Hoppade över: " + skipped.joinToString(", ") else "")
+                    DebugLog.log("Zip: ${result.size} filer: " + result.joinToString(", ") { it.name.drop(5) } + if (skipped.isNotEmpty()) ". Hoppade över: " + skipped.joinToString(", ") else "")
                 }
                 tmp.delete()
                 if (result.isEmpty()) throw java.io.IOException("Länken innehöll inga ljudfiler")
@@ -229,15 +294,7 @@ object Audiobook {
     val fileNo: Int get() = index + 1
     val fileCount: Int get() = files.size
 
-    fun seekTo(ms: Int) { try { mp?.seekTo(ms.coerceIn(0, durationMs)); appCtx?.let { save(it) } } catch (_: Exception) {} }
-
-    /** Hur långt en bok har kommit, för listan. */
-    fun progressText(c: Context, b: Book): String {
-        val s = sp(c)
-        val i = s.getInt("${b.id}.i", 0); val p = s.getInt("${b.id}.p", 0)
-        val where = if (b.uris.size > 1) "fil ${i + 1} av ${b.uris.size}, " else ""
-        return if (p < 5000 && i == 0) "${b.uris.size} ${if (b.uris.size == 1) "fil" else "filer"}, inte påbörjad" else "$where${fmt(p)} in"
-    }
+    fun seekTo(ms: Int) { try { mp?.seekTo(ms.coerceIn(0, durationMs)); appCtx?.let { c -> sp(c).edit().putInt("$key.i", index).putInt("$key.p", ms.coerceIn(0, durationMs)).apply(); BookSession.update(c, ms) } } catch (_: Exception) {} }
 
     fun fmt(ms: Int): String {
         val t = ms / 1000
@@ -314,11 +371,12 @@ object Audiobook {
         val c = appCtx ?: return
         if (index + 1 < files.size) {
             DebugLog.log("Ljudbok: nästa fil ${index + 2}/${files.size}")
-            if (load(c, index + 1, 0)) { mp?.start(); startSaving(c) }
+            if (load(c, index + 1, 0)) resume(c)
         } else {
             DebugLog.log("Ljudbok: slut")
             sp(c).edit().putBoolean("$key.done", true).remove("$key.i").remove("$key.p").apply()
             release(c, save = false)
+            BookSession.update(c)
         }
     }
 
@@ -353,7 +411,7 @@ object Audiobook {
         val k = uris.joinToString("|").hashCode().toString()
         if (isLoaded && k == key) {
             sp(c).edit().putString("last", k).apply()
-            return if (isPlaying) { pause(); "Pausad" to false } else { owns = true; "Ljudbok" to true }
+            return if (isPlaying) { pause(); "Pausad" to false } else { owns = true; bookTitle(c) to true }
         }
         key = k
         files = uris
@@ -366,14 +424,14 @@ object Audiobook {
         if (!load(c, i, pos)) { key = ""; return "Kunde inte öppna ljudboken" to false }
         owns = true
         val min = pos / 60000
-        return (if (pos > 5000) "Ljudbok. Fortsätter efter $min minuter" else "Ljudbok. Börjar från början") to true
+        return (if (pos > 5000) "${bookTitle(c)}. Fortsätter efter $min minuter" else "${bookTitle(c)}. Börjar från början") to true
     }
 
     fun resume(c: Context) {
         val p = mp ?: return
         owns = true
         requestFocus(c)
-        try { p.start(); applySpeed(); startSaving(c) } catch (e: Exception) { DebugLog.log("Ljudbok start: ${e.message}") }
+        try { p.start(); applySpeed(); startSaving(c); BookSession.update(c) } catch (e: Exception) { DebugLog.log("Ljudbok start: ${e.message}") }
     }
 
     @Volatile var speed = 1f
@@ -387,6 +445,7 @@ object Audiobook {
         speed = f
         sp(c).edit().putFloat("speed", f).apply()
         if (isPlaying) applySpeed()
+        BookSession.update(c)
     }
 
     private var sleepJob: Job? = null
@@ -442,7 +501,7 @@ object Audiobook {
         val c = appCtx
         try { if (mp?.isPlaying == true) mp?.pause() } catch (_: Exception) {}
         saveJob?.cancel(); saveJob = null
-        if (c != null) save(c)
+        if (c != null) { save(c); BookSession.update(c) }
     }
 
     /** Play/paus när ljudboken styr. */
@@ -452,17 +511,27 @@ object Audiobook {
         val p = mp ?: return
         try {
             val dur = p.duration
-            var t = p.currentPosition + deltaMs
+            val t = p.currentPosition + deltaMs
             val c = appCtx
             if (t < 0 && index > 0 && c != null) {            // bakåt förbi filens början: föregående fil
                 val was = isPlaying
                 if (load(c, index - 1, 0)) { val d = mp!!.duration; mp?.seekTo((d + t).coerceAtLeast(0)); if (was) resume(c) }
                 return
             }
-            if (t >= dur) { onDone(); return }
-            p.seekTo(t.coerceAtLeast(0))
+            if (t >= dur && c != null) {                       // framåt förbi slutet: nästa fil, annars stanna strax före slutet
+                if (index + 1 < files.size) { val was = isPlaying; if (load(c, index + 1, 0)) { if (was) resume(c) else save(c) } }
+                else seekTo((dur - 1000).coerceAtLeast(0))
+                return
+            }
+            seekTo(t.coerceAtLeast(0))
         } catch (e: Exception) { DebugLog.log("Ljudbok seek: ${e.message}") }
     }
+
+    /** Hoppa till fil nr i i boken som är laddad. Körs på bakgrundstråd. */
+    fun goToFile(c: Context, i: Int) { if (isLoaded && i in files.indices && load(c, i, 0)) resume(c) }
+
+    /** Bokens namn i biblioteket (för låsskärmen), annars filens. */
+    fun bookTitle(c: Context): String = library(c).firstOrNull { it.id == key }?.title ?: title(c)
 
     fun title(c: Context): String =
         if (files.isEmpty()) "Ljudbok" else cleanTitle(displayName(c, files[index]))
