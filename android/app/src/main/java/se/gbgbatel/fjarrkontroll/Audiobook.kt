@@ -141,10 +141,12 @@ object Audiobook {
             val title: String
             if (isZip) {
                 title = cleanTitle(name)
+                // Android 14+ avvisar zip-poster med konstiga sökvägar (t.ex. ".." i filnamn). Vi använder bara filnamnet själva.
+                if (android.os.Build.VERSION.SDK_INT >= 34) try { dalvik.system.ZipPathValidator.clearCallback() } catch (_: Throwable) {}
                 java.util.zip.ZipInputStream(tmp.inputStream().buffered()).use { z ->
                     var e = z.nextEntry
                     while (e != null) {
-                        val base = e.name.substringAfterLast('/')
+                        val base = e.name.substringAfterLast('/').substringAfterLast('\\')
                         if (!e.isDirectory && isAudioName(base)) {
                             val f = java.io.File(dir, (result.size + 1).toString().padStart(4, '0') + "_" + base.replace(Regex("[/\\\\:*?\"<>|]"), "_"))
                             f.outputStream().use { o -> z.copyTo(o) }
