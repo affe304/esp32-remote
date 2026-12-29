@@ -214,7 +214,7 @@ fun MainScreen(openBooks: () -> Unit) {
     var vibStr by remember { mutableStateOf(100f) }
     var vibMs by remember { mutableStateOf(35f) }
 
-    LaunchedEffect(Unit) { link.checkLatest(); AppUpdate.toastIfNewer(ctx) }
+    LaunchedEffect(Unit) { link.checkLatest() }
 
     LaunchedEffect(link.connected) {
         if (link.connected) {
