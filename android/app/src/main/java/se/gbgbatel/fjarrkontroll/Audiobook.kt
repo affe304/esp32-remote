@@ -31,6 +31,8 @@ object Audiobook {
     private var index = 0
     private var key = ""
     private var saveJob: Job? = null
+    /** Användaren vill lyssna. Spelaren själv svarar nej precis när en fil tar slut, så den går inte att fråga vid filbyte. */
+    @Volatile private var wantPlay = false
     private var focusReq: AudioFocusRequest? = null
     private var appCtx: Context? = null
 
@@ -410,7 +412,7 @@ object Audiobook {
             p.setDataSource(c, files[i])
             p.prepare()
             if (posMs in 1 until p.duration) p.seekTo(posMs)
-            p.setOnCompletionListener { onDone() }
+            p.setOnCompletionListener { if (mp === p) onDone() }
             p.setOnErrorListener { _, w, e -> DebugLog.log("Ljudbok: fel $w/$e"); true }
             mp = p
             index = i
@@ -429,6 +431,7 @@ object Audiobook {
             if (load(c, index + 1, 0)) resume(c)
         } else {
             DebugLog.log("Ljudbok: slut")
+            wantPlay = false
             sp(c).edit().putBoolean("$key.done", true).remove("$key.i").remove("$key.p").apply()
             release(c, save = false)
             BookSession.update(c)
@@ -468,6 +471,7 @@ object Audiobook {
             sp(c).edit().putString("last", k).apply()
             return if (isPlaying) { pause(); "Pausad" to false } else { owns = true; bookTitle(c) to true }
         }
+        wantPlay = false
         key = k
         files = uris
         val s = sp(c)
@@ -485,6 +489,7 @@ object Audiobook {
     fun resume(c: Context) {
         val p = mp ?: return
         owns = true
+        wantPlay = true
         requestFocus(c)
         try { p.start(); applySpeed(); startSaving(c); BookSession.update(c) } catch (e: Exception) { DebugLog.log("Ljudbok start: ${e.message}") }
     }
@@ -533,7 +538,7 @@ object Audiobook {
         while (i < b.durs.size - 1 && rem >= b.durs[i]) { rem -= b.durs[i]; i++ }
         if (b.id == key && isLoaded) {
             if (i == index) seekTo(rem)
-            else { val was = isPlaying; if (load(c, i, rem)) { if (was) resume(c) else save(c) } }
+            else { val was = wantPlay; if (load(c, i, rem)) { if (was) resume(c) else save(c) } }
         } else sp(c).edit().putInt("${b.id}.i", i).putInt("${b.id}.p", rem).remove("${b.id}.done").apply()
     }
 
@@ -543,7 +548,7 @@ object Audiobook {
         if (delta < 0 && positionMs > 3000) { seekTo(0); return }
         val n = index + delta
         if (n !in files.indices) { if (delta < 0) seekTo(0); return }
-        val was = isPlaying
+        val was = wantPlay
         if (load(c, n, 0)) { if (was) resume(c) else save(c) }
     }
 
@@ -553,6 +558,7 @@ object Audiobook {
     }
 
     fun pause() {
+        wantPlay = false
         val c = appCtx
         try { if (mp?.isPlaying == true) mp?.pause() } catch (_: Exception) {}
         saveJob?.cancel(); saveJob = null
@@ -569,12 +575,12 @@ object Audiobook {
             val t = p.currentPosition + deltaMs
             val c = appCtx
             if (t < 0 && index > 0 && c != null) {            // bakåt förbi filens början: föregående fil
-                val was = isPlaying
+                val was = wantPlay
                 if (load(c, index - 1, 0)) { val d = mp!!.duration; mp?.seekTo((d + t).coerceAtLeast(0)); if (was) resume(c) }
                 return
             }
             if (t >= dur && c != null) {                       // framåt förbi slutet: nästa fil, annars stanna strax före slutet
-                if (index + 1 < files.size) { val was = isPlaying; if (load(c, index + 1, 0)) { if (was) resume(c) else save(c) } }
+                if (index + 1 < files.size) { val was = wantPlay; if (load(c, index + 1, 0)) { if (was) resume(c) else save(c) } }
                 else seekTo((dur - 1000).coerceAtLeast(0))
                 return
             }

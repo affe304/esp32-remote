@@ -80,7 +80,7 @@ fun AudiobookEntryCard(open: () -> Unit) {
                 Text("Ljudböcker", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text(when (n) { 0 -> "Lägg till din första bok"; 1 -> "1 bok"; else -> "$n böcker" }, fontSize = 14.sp, color = muted)
             }
-            Ico(R.drawable.bk_back, 22.dp, muted, Modifier.scale(-1f, 1f))
+            Chevron()
         }
     }
 }

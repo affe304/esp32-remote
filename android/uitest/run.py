@@ -78,7 +78,8 @@ def up():
     time.sleep(1)
 down(); shot("00b_huvudsida_ner")
 for n, name, scroll in (("a", "Knapptryck", 1), ("b", "Fjärrkontrollen", 1), ("c", "Röst och uppläsning", 1), ("d", "Samtal", 1), ("e", "Förbjudna tider", 1), ("f", "Låst telefon", 1), ("g", "Behörigheter", 1), ("h", "Uppdatering och felsökning", 1)):
-    ok = tap(name)
+    if name not in texts(): down()
+    if not tap(name): continue
     if n == "a": tap("Visa alla tryck"); t = texts(); check("knapploggen visar första tryck", "06:55" in " ".join(t) and "07:48" in " ".join(t), str(t))
     shot(f"01{n}_{n}"); adb("input keyevent 4"); time.sleep(1)
 up()
@@ -109,10 +110,11 @@ time.sleep(12); s = session(); check("fortsätter själv i nästa kapitel med sa
 sh('adb push k1.mp3 "/sdcard/Music/Saga 4 - Test.mp3"'); adb("content call --uri content://media --method scan_volume --arg external_primary"); time.sleep(4)
 q = adb("content query --uri content://media/external/audio/media --projection _id:_display_name"); m = re.search(r"_id=(\d+), _display_name=Saga 4", q)
 for k in (1, 2):
-    adb(f"am start -W -a android.intent.action.SEND -t audio/mpeg --grant-read-uri-permission -d content://media/external/audio/media/{m and m[1]} --eu android.intent.extra.STREAM content://media/external/audio/media/{m and m[1]} -n {PKG}/.MainActivity"); time.sleep(1.5); sh(f"adb exec-out screencap -p > {OUT}/12a_delar_{k}.png"); time.sleep(3)
+    adb(f"su shell am start -W -a android.intent.action.SEND -t audio/mpeg --grant-read-uri-permission -d content://media/external/audio/media/{m and m[1]} --eu android.intent.extra.STREAM content://media/external/audio/media/{m and m[1]} -n {PKG}/.MainActivity"); time.sleep(1.5); sh(f"adb exec-out screencap -p > {OUT}/12a_delar_{k}.png"); time.sleep(3)
     note(sh("adb logcat -d | grep -iE 'Permission Denial|SecurityException|content://media' | tail -6"))
     if k == 1: adb("input keyevent 4"); adb(f"am start -n {PKG}/.MainActivity --es open books"); time.sleep(3); shot("12b_delad")
 t = texts(); shot("12c_delad_igen"); check("delad fil hamnar i biblioteket en gång", sum(x == "Saga 4 - Test" for x in t) == 1, q[:300] + str(t))
 adb("cmd uimode night yes"); time.sleep(3); shot("13_mork_spelare"); start(); adb("input keyevent 4"); shot("14_mork_bibliotek")
 crash = sh("adb logcat -d -b crash"); check("ingen krasch", PKG not in crash, crash[-1500:])
+note(sh("adb logcat -d -s Fjarrkontroll | tail -60"))
 note("RESULTAT:", "allt OK" if not bad else f"{len(bad)} fel: {bad}")

@@ -244,7 +244,7 @@ fun MainScreen(openBooks: () -> Unit) {
     BackHandler(page.isNotEmpty()) { page = "" }
     fun write(cmd: String, ok: String) { scope.launch { try { link.ble.write(cmd); link.report(ok) } catch (e: Throwable) { link.report("Det gick inte: ${e.message}", true) } } }
 
-    if (page.isEmpty()) Column(Modifier.fillMaxSize().verticalScroll(home).safeDrawingPadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (page.isEmpty()) Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(home).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Fjärrkontroll", Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
 
         // ---- Läget just nu ----
