@@ -143,11 +143,13 @@ object Audiobook {
                 title = cleanTitle(name)
                 // Android 14+ avvisar zip-poster med konstiga sökvägar (t.ex. ".." i filnamn). Vi använder bara filnamnet själva.
                 if (android.os.Build.VERSION.SDK_INT >= 34) try { dalvik.system.ZipPathValidator.clearCallback() } catch (_: Throwable) {}
-                java.util.zip.ZipInputStream(tmp.inputStream().buffered()).use { z ->
-                    var e = z.nextEntry
+                // ZipFile läser filregistret sist i zippen, så det klarar Dropboxs strömmade zippar (ZipInputStream tappar ofta filer där).
+                java.util.zip.ZipFile(tmp).use { z ->
                     val skipped = ArrayList<String>()
                     val skipExt = listOf(".jpg", ".jpeg", ".png", ".gif", ".txt", ".pdf", ".doc", ".docx", ".zip", ".json", ".xml", ".html", ".url", ".db", ".ini", ".nomedia")
-                    while (e != null) {
+                    val en = z.entries()
+                    while (en.hasMoreElements()) {
+                        val e = en.nextElement()
                         val base = e.name.substringAfterLast('/').substringAfterLast('\\')
                         val low = base.lowercase()
                         val keep = !e.isDirectory && base.isNotBlank() && !e.name.startsWith("__MACOSX") && !base.startsWith("._") &&
@@ -155,10 +157,9 @@ object Audiobook {
                         DebugLog.log("Zip: ${e.name} (${e.size}) ${if (keep) "tas med" else "hoppas över"}")
                         if (keep) {
                             val f = java.io.File(dir, (result.size + 1).toString().padStart(4, '0') + "_" + base.replace(Regex("[/\\\\:*?\"<>|]"), "_"))
-                            f.outputStream().use { o -> z.copyTo(o) }
+                            z.getInputStream(e).use { i -> f.outputStream().use { o -> i.copyTo(o) } }
                             result += f
                         } else if (!e.isDirectory) skipped += base
-                        e = z.nextEntry
                     }
                     RemoteLink.report("Zip: ${result.size} filer: " + result.joinToString(", ") { it.name.drop(5) } + if (skipped.isNotEmpty()) ". Hoppade över: " + skipped.joinToString(", ") else "")
                 }
