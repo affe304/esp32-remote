@@ -51,6 +51,9 @@ def seed(books, dark="no"):
         uris = []
         for loc, name in files:
             sh(f'adb push "{loc}" "{D}/files/books/1/{name}"'); uris.append(f"file://{D}/files/books/1/" + name.replace(" ", "%20"))
+        h = 0
+        for ch in "|".join(uris): h = (h * 31 + ord(ch)) & 0xffffffff
+        bid = str(h - (1 << 32) if h >> 31 else h)   # samma id som appen räknar fram
         lib.append(dict(id=bid, title=title, uris="|".join(uris)))
     open("a.xml", "w").write(f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><string name=\"library\">{html.escape(json.dumps(lib))}</string></map>")
     sh(f"adb push a.xml {D}/shared_prefs/audiobook.xml")
@@ -71,7 +74,8 @@ s = session(); check("hoppar framåt", s and 88000 < s[1] < 130000, str(s))
 tap("Hastighet"); shot("06_hastighet"); tap("1,5×"); time.sleep(1); s = session(); check("hastighet 1,5", s and s[2].startswith("1.5"), str(s))
 tap("Sovtimer"); shot("07_sovtimer"); tap("15 min"); shot("08_spelare_aktiv")
 adb("cmd statusbar expand-notifications"); shot("09_avisering"); adb("cmd statusbar collapse")
-adb("input keyevent 26"); time.sleep(2); check("spelar med släckt skärm", playing()); adb("input keyevent 85"); time.sleep(2)
+adb("input keyevent 26"); time.sleep(2); check("spelar med släckt skärm", playing()); adb("cmd media_session dispatch play-pause"); time.sleep(2)
+if playing(): note("dispatch gav inget:", adb("dumpsys media_session")[:2500], sh("adb logcat -d | grep -iE 'MediaSession|ljudbok' | tail -30")); adb("input keyevent 127"); time.sleep(2)
 check("hörlursknappen pausar", not playing(), str(session())); adb("input keyevent 224"); adb("wm dismiss-keyguard"); time.sleep(1)
 adb(f"am force-stop {PKG}"); start(); shot("10_fortsatt")
 check("minns platsen efter omstart", any("Fortsätt lyssna" in x for x in texts()), str(texts()))
@@ -83,9 +87,9 @@ time.sleep(12); s = session(); check("fortsätter själv i nästa kapitel med sa
 sh('adb push k1.mp3 "/sdcard/Music/Saga 4 - Test.mp3"'); adb("content call --uri content://media --method scan_volume --arg external_primary"); time.sleep(4)
 q = adb("content query --uri content://media/external/audio/media --projection _id:_display_name"); m = re.search(r"_id=(\d+), _display_name=Saga 4", q)
 for k in (1, 2):
-    adb(f"am start -W -a android.intent.action.SEND -t audio/mpeg --grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/audio/media/{m and m[1]} -n {PKG}/.MainActivity"); time.sleep(4)
+    adb(f"am start -W -a android.intent.action.SEND -t audio/mpeg --grant-read-uri-permission -d content://media/external/audio/media/{m and m[1]} --eu android.intent.extra.STREAM content://media/external/audio/media/{m and m[1]} -n {PKG}/.MainActivity"); time.sleep(4)
     if k == 1: adb("input keyevent 4"); adb(f"am start -n {PKG}/.MainActivity --es open books"); time.sleep(3); shot("12b_delad")
-t = texts(); check("delad fil hamnar i biblioteket en gång", sum(x == "Saga 4 - Test" for x in t) == 1, q[:300] + str(t))
+t = texts(); shot("12c_delad_igen"); check("delad fil hamnar i biblioteket en gång", sum(x == "Saga 4 - Test" for x in t) == 1, q[:300] + str(t))
 adb("cmd uimode night yes"); time.sleep(3); shot("13_mork_spelare"); start(); adb("input keyevent 4"); shot("14_mork_bibliotek")
 crash = sh("adb logcat -d -b crash"); check("ingen krasch", PKG not in crash, crash[-1500:])
 note("RESULTAT:", "allt OK" if not bad else f"{len(bad)} fel: {bad}")

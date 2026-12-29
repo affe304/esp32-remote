@@ -122,11 +122,11 @@ private val Bad = Color(0xFFD22B2B)
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val scheme = if (isSystemInDarkTheme())
-        darkColorScheme(primary = Color(0xFF5B92FF), background = Color(0xFF0D0F13), surface = Color(0xFF0D0F13),
+        darkColorScheme(primary = Color(0xFF6C9DFF), onPrimary = Color(0xFF06142E), background = Color(0xFF0D0F13), surface = Color(0xFF0D0F13),
             surfaceContainerHighest = Color(0xFF1B1F27), surfaceContainerHigh = Color(0xFF1B1F27), surfaceContainer = Color(0xFF1B1F27), surfaceContainerLow = Color(0xFF161A21),
             secondaryContainer = Color(0xFF2A3345), onSecondaryContainer = Color(0xFFE3EAFB), surfaceVariant = Color(0xFF2A303B))
     else
-        lightColorScheme(primary = Color(0xFF0A5CFF), background = Color(0xFFF4F5F7), surface = Color(0xFFF4F5F7),
+        lightColorScheme(primary = Color(0xFF0A5CFF), onPrimary = Color.White, background = Color(0xFFF4F5F7), surface = Color(0xFFF4F5F7),
             surfaceContainerHighest = Color.White, surfaceContainerHigh = Color.White, surfaceContainer = Color.White, surfaceContainerLow = Color.White,
             secondaryContainer = Color(0xFFE1EAFF), onSecondaryContainer = Color(0xFF0B2A66), surfaceVariant = Color(0xFFE4E7EC))
     MaterialTheme(colorScheme = scheme) {
