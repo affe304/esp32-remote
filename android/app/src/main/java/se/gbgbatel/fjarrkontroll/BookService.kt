@@ -44,6 +44,7 @@ object BookSession {
         RemoteLink.scope.launch(Dispatchers.Main) {
             try {
                 if (!Audiobook.isLoaded) {
+                    session?.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED, 0, 0f).build())
                     session?.isActive = false
                     app.stopService(Intent(app, BookService::class.java))
                     return@launch

@@ -93,7 +93,7 @@ def now_book(): m = re.search(r"description=([^\n]*)", adb("dumpsys media_sessio
 def press(n):
     adb(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
     if "Ljudböcker" in texts() and "Biblioteket" in texts(): adb("input keyevent 4"); time.sleep(1)
-    up(); tap(n); tap("Testa"); time.sleep(9)
+    up(); "Testa" in texts() or tap(n); tap("Testa"); time.sleep(9)
 F2, F3 = "0001_Saga 2 - Den langa vandringen till fyren.mp3", "0002_Saga 3 - Vintern da sjon sjong.mp3"
 two = [("a", "Saga 2 - Den langa vandringen till fyren", [("s2.mp3", F2)]), ("b", "Saga 3 - Vintern da sjon sjong", [("s3.mp3", F3)])]
 for n, acts in (("låst till Saga 2", {0: ([F2], "Saga 2")}), ("kvar på gamla pp", {0: ([F2, F3], "pp"), 1: ([F2, F3], "pp")})):
