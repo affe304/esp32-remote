@@ -133,6 +133,16 @@ for k in (1, 2):
     note(sh("adb logcat -d | grep -iE 'Permission Denial|SecurityException|content://media' | tail -6"))
     if k == 1: adb("input keyevent 4"); adb(f"am start -n {PKG}/.MainActivity --es open books"); time.sleep(3); shot("12b_delad")
 t = texts(); shot("12c_delad_igen"); check("delad fil hamnar i biblioteket en gång", sum(x == "Saga 4 - Test" for x in t) == 1, q[:300] + str(t))
+# Ta bort böcker: från listan (en som spelar) och inifrån boken
+def files(): return adb(f"find {D}/files/books -type f")
+S2, S3 = "Saga 2 - Den langa vandringen till fyren", "Saga 3 - Vintern da sjon sjong"
+start(); tap(f"Spela {S2}"); time.sleep(3); check("Saga 2 spelar före borttagning", playing())
+adb(f"am start -n {PKG}/.MainActivity"); tap(f"Fler val för {S2}"); shot("12d_fler_val"); tap("Ta bort"); shot("12e_fraga"); tap("Ta bort boken"); time.sleep(2); t = texts(); shot("12f_borttagen")
+check("borttagen från listan, slutar spela, filen raderad", S2 not in t and not playing() and "Saga 2" not in files(), str(t) + files())
+tap(S3); tap("Fler val"); tap("Ta bort"); tap("Ta bort boken"); time.sleep(2); t = texts(); check("borttagen inifrån boken", S3 not in t and "Biblioteket" in t and "Saga 3" not in files(), str(t) + files())
+b = [n for n in nodes() if n[0] == "Skärgårdsdeckaren"][0][2]; x, y = (b[0]+b[2])//2, (b[1]+b[3])//2
+adb(f"input swipe {x} {y} {x} {y} 900"); time.sleep(1); t = texts(); check("långtryck visar valen", "Ta bort" in t and "Byt namn" in t, str(t)); adb("input keyevent 4")
+adb(f"am force-stop {PKG}"); start(); t = texts(); check("borttagna är borta efter omstart", S2 not in t and S3 not in t and "Skärgårdsdeckaren" in t, str(t))
 adb("cmd uimode night yes"); time.sleep(3); shot("13_mork_spelare"); start(); adb("input keyevent 4"); shot("14_mork_bibliotek")
 crash = sh("adb logcat -d -b crash"); check("ingen krasch", PKG not in crash, crash[-1500:])
 note(sh("adb logcat -d -s Fjarrkontroll | tail -60"))

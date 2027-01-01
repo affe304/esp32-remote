@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package se.gbgbatel.fjarrkontroll
 
@@ -12,6 +12,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,6 +53,9 @@ private fun now(c: Context, lib: List<Audiobook.Book>) = Now(
     if (Audiobook.isLoaded) Audiobook.currentId else null, Audiobook.isPlaying, Audiobook.fileNo - 1,
     lib.associate { it.id to Audiobook.bookPos(c, it) }, Audiobook.speedNow(c), Audiobook.sleepLeftMin()
 )
+
+/** Filerna är sparade av appen själv (hämtade eller delade), inte länkade från telefonens mappar. */
+private val Audiobook.Book.stored: Boolean get() = uris.all { it.scheme == "file" }
 
 private val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
 
@@ -112,6 +116,9 @@ fun AudiobookScreen(onBack: () -> Unit) {
     var openId by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var addSheet by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf<Audiobook.Book?>(null) }
+    var renaming by remember { mutableStateOf<Audiobook.Book?>(null) }
+    var deleting by remember { mutableStateOf<Audiobook.Book?>(null) }
     var linkDlg by remember { mutableStateOf(false) }
     var links by remember { mutableStateOf(Audiobook.links(ctx)) }
 
@@ -168,6 +175,15 @@ fun AudiobookScreen(onBack: () -> Unit) {
         }
     }
 
+    fun remove(b: Audiobook.Book) {
+        openId = null
+        scope.launch {
+            withContext(Dispatchers.IO) { Audiobook.removeBook(ctx, b.id) }
+            reload()
+            say("Tog bort ${b.title}")
+        }
+    }
+
     fun keep(u: Uri) = try { ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
         if (picked.isNotEmpty()) { picked.forEach { keep(it) }; add { val l = Audiobook.naturalSort(ctx, picked); Audiobook.cleanTitle(Audiobook.displayName(ctx, l[0])) to l } }
@@ -184,7 +200,7 @@ fun AudiobookScreen(onBack: () -> Unit) {
         }
     ) { pad ->
         if (open != null) Player(open, state, Modifier.padding(pad), onBack = { openId = null }, onPlay = { play(open) },
-            onChanged = { reload() }, onGone = { openId = null; reload() })
+            onRename = { renaming = open }, onDelete = { deleting = open }, onGone = { openId = null; reload() })
         else LazyColumn(Modifier.fillMaxSize().padding(pad), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,7 +225,7 @@ fun AudiobookScreen(onBack: () -> Unit) {
             if (last != null && state.id == null && lastPos >= 5000 && lastPos < last.totalMs)
                 item { ContinueCard(last, lastPos, onOpen = { openId = last.id }, onPlay = { play(last) }) }
             if (lib.isNotEmpty()) item { Text("Biblioteket", Modifier.padding(top = 10.dp, start = 4.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = muted) }
-            items(lib, key = { it.id }) { b -> BookRow(b, state, onOpen = { openId = b.id }, onPlay = { play(b) }) }
+            items(lib, key = { it.id }) { b -> BookRow(b, state, onOpen = { openId = b.id }, onPlay = { play(b) }, onMore = { options = b }) }
             if (links.isNotEmpty()) item {
                 var auto by remember { mutableStateOf(Audiobook.autoFetch(ctx)) }
                 Card(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(16.dp)) {
@@ -228,6 +244,17 @@ fun AudiobookScreen(onBack: () -> Unit) {
         }
     }
 
+    options?.let { b -> ModalBottomSheet(onDismissRequest = { options = null }) {
+        Text(b.title, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        SheetRow(R.drawable.bk_note, "Byt namn", null) { options = null; renaming = b }
+        SheetRow(R.drawable.bk_delete, "Ta bort", if (b.stored) "Raderas från telefonen" else "Filerna ligger kvar på telefonen") { options = null; deleting = b }
+        Spacer(Modifier.height(24.dp))
+    } }
+    renaming?.let { b -> TextDialog("Byt namn", "Bokens namn", b.title, "Spara", null, { renaming = null }) { t -> renaming = null; Audiobook.rename(ctx, b.id, t); reload() } }
+    deleting?.let { b -> AlertDialog({ deleting = null }, title = { Text("Ta bort boken?") },
+        text = { Text(if (b.stored) "${b.title} raderas från telefonen. Originalet i Dropbox ligger kvar, men synken hämtar inte boken igen." else "${b.title} tas bort ur biblioteket. Ljudfilerna ligger kvar på telefonen.") },
+        confirmButton = { TextButton({ deleting = null; remove(b) }) { Text("Ta bort boken", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ deleting = null }) { Text("Avbryt") } }) }
     if (addSheet) ModalBottomSheet(onDismissRequest = { addSheet = false }) {
         Text("Lägg till bok", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
         SheetRow(R.drawable.bk_link, "Delad länk", "Hämta en fil eller hel mapp från Dropbox") { addSheet = false; linkDlg = true }
@@ -295,13 +322,13 @@ private fun Bar(frac: Float) = Box(Modifier.fillMaxWidth().height(4.dp).clip(Cir
 }
 
 @Composable
-private fun BookRow(b: Audiobook.Book, s: Now, onOpen: () -> Unit, onPlay: () -> Unit) {
+private fun BookRow(b: Audiobook.Book, s: Now, onOpen: () -> Unit, onPlay: () -> Unit, onMore: () -> Unit) {
     val pos = s.pos[b.id] ?: 0
     val cur = s.id == b.id
-    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(b, Modifier.size(64.dp), 10.dp)
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Card(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(onLongClick = onMore, onClick = onOpen), shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(b, Modifier.size(60.dp), 10.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(b.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = if (cur) MaterialTheme.colorScheme.primary else Color.Unspecified)
                 Text(left(b, pos) + if (b.uris.size > 1) " · ${b.uris.size} kapitel" else "", fontSize = 13.sp, color = muted)
@@ -311,6 +338,7 @@ private fun BookRow(b: Audiobook.Book, s: Now, onOpen: () -> Unit, onPlay: () ->
             RoundButton(if (on) "Pausa ${b.title}" else "Spela ${b.title}", 48.dp, MaterialTheme.colorScheme.secondaryContainer, onClick = onPlay) {
                 Ico(if (on) R.drawable.bk_pause else R.drawable.bk_play, 26.dp, MaterialTheme.colorScheme.onSecondaryContainer)
             }
+            RoundButton("Fler val för ${b.title}", 44.dp, onClick = onMore) { Ico(R.drawable.bk_more, tint = muted) }
         }
     }
 }
@@ -367,7 +395,7 @@ private fun Tool(label: String, active: Boolean, onClick: () -> Unit, modifier: 
 private fun speedText(f: Float) = (if (f % 1f == 0f) f.toInt().toString() else f.toString().replace('.', ',')) + "×"
 
 @Composable
-private fun Player(b: Audiobook.Book, s: Now, modifier: Modifier, onBack: () -> Unit, onPlay: () -> Unit, onChanged: () -> Unit, onGone: () -> Unit) {
+private fun Player(b: Audiobook.Book, s: Now, modifier: Modifier, onBack: () -> Unit, onPlay: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit, onGone: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var drag by remember(b.id) { mutableStateOf<Float?>(null) }
@@ -392,9 +420,9 @@ private fun Player(b: Audiobook.Book, s: Now, modifier: Modifier, onBack: () -> 
             Box {
                 RoundButton("Fler val", 48.dp, onClick = { menu = true }) { Ico(R.drawable.bk_more) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Byt namn") }, { menu = false; sheet = "name" })
+                    DropdownMenuItem({ Text("Byt namn") }, { menu = false; onRename() })
                     if (multi) DropdownMenuItem({ Text("Gör varje fil till en egen bok") }, { menu = false; scope.launch { withContext(Dispatchers.IO) { Audiobook.split(ctx, b.id) }; onGone() } })
-                    DropdownMenuItem({ Text("Ta bort") }, { menu = false; sheet = "del" })
+                    DropdownMenuItem({ Text("Ta bort") }, { menu = false; onDelete() })
                 }
             }
         }
@@ -469,11 +497,6 @@ private fun Player(b: Audiobook.Book, s: Now, modifier: Modifier, onBack: () -> 
                 }
             }
         }
-        "name" -> TextDialog("Byt namn", "Bokens namn", b.title, "Spara", null, { sheet = "" }) { sheet = ""; Audiobook.rename(ctx, b.id, it); onChanged() }
-        "del" -> AlertDialog({ sheet = "" }, title = { Text("Ta bort boken?") },
-            text = { Text(if (b.uris.all { it.scheme == "file" }) "${b.title} raderas från telefonen. Originalet i Dropbox påverkas inte." else "${b.title} tas bort ur biblioteket. Ljudfilerna ligger kvar på telefonen.") },
-            confirmButton = { TextButton({ sheet = ""; Audiobook.removeBook(ctx, b.id); onGone() }) { Text("Ta bort", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ sheet = "" }) { Text("Avbryt") } })
     }
 }
 

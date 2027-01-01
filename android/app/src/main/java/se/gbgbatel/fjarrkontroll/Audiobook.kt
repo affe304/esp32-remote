@@ -59,6 +59,11 @@ object Audiobook {
         }
     } catch (e: Exception) { emptyList() }
 
+    /** Skyddar läs-ändra-spara av biblioteket. Skilt från spelarens lås, så att en lång hämtning aldrig blockerar knappar eller borttagning. */
+    private val libLock = Any()
+
+    private fun editLibrary(c: Context, f: (List<Book>) -> List<Book>) = synchronized(libLock) { saveLibrary(c, f(library(c))) }
+
     private fun saveLibrary(c: Context, l: List<Book>) {
         val a = JSONArray()
         l.forEach { a.put(JSONObject().put("id", it.id).put("title", it.title).put("uris", serialize(it.uris)).put("durs", it.durs.joinToString(","))) }
@@ -80,7 +85,7 @@ object Audiobook {
     fun ensureDurations(c: Context, b: Book) {
         if (b.durs.size == b.uris.size) return
         val d = durations(c, b.uris)
-        saveLibrary(c, library(c).map { if (it.id == b.id) it.copy(durs = d) else it })
+        editLibrary(c) { l -> l.map { if (it.id == b.id) it.copy(durs = d) else it } }
     }
 
     private val coverCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
@@ -107,12 +112,12 @@ object Audiobook {
      * En hämtad bok som redan finns (samma namn) behålls med sin plats, och den nya kopian raderas.
      * Returnerar titlarna på det som faktiskt är nytt. Körs på bakgrundstråd.
      */
-    @Synchronized
     fun addBooks(c: Context, title: String, uris: List<Uri>, skipRemoved: Boolean = false): List<String> {
         val durs = durations(c, uris)
         val new = if (looksSeparate(durs) || uris.size == 1)
             uris.mapIndexed { i, u -> Book(keyOf(listOf(u)), fileTitle(c, u), listOf(u), listOf(durs[i])) }
         else listOf(Book(keyOf(uris), title, uris, durs))
+        return synchronized(libLock) {
         val old = library(c)
         val added = new.filter { n ->
             val dup = old.any { it.id == n.id || (it.uris.size == n.uris.size && it.totalMs == n.totalMs && fileTitle(c, it.uris[0]) == fileTitle(c, n.uris[0])) }
@@ -121,7 +126,8 @@ object Audiobook {
             !dup && !gone
         }
         saveLibrary(c, old + added)
-        return added.map { it.title }
+        added.map { it.title }
+        }
     }
 
     fun sorted(l: List<Book>) = l.sortedBy { it.title.lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }
@@ -146,9 +152,14 @@ object Audiobook {
      * så en liten mapp (under 200 MB) kollas var tredje timme och en stor en gång per natt.
      * Anropas av tjänsten några gånger i minuten.
      */
-    @Synchronized
     fun autoSync(c: Context) {
-        if (links(c).isEmpty() || !autoFetch(c) || isPlaying) return
+        if (links(c).isEmpty() || !autoFetch(c) || isPlaying || !syncing.compareAndSet(false, true)) return
+        try { syncIfDue(c) } finally { syncing.set(false) }
+    }
+
+    private val syncing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun syncIfDue(c: Context) {
         val s = sp(c)
         val since = System.currentTimeMillis() - s.getLong("fetchAt", 0)
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
@@ -176,13 +187,11 @@ object Audiobook {
     }
 
     fun rename(c: Context, id: String, title: String) =
-        saveLibrary(c, library(c).map { if (it.id == id) it.copy(title = title) else it })
+        editLibrary(c) { l -> l.map { if (it.id == id) it.copy(title = title) else it } }
 
     /** Gör varje fil till en egen bok. Platsen i den fil man var i följer med. */
-    @Synchronized
     fun split(c: Context, id: String) {
-        val l = library(c)
-        val b = l.firstOrNull { it.id == id } ?: return
+        val b = library(c).firstOrNull { it.id == id } ?: return
         if (b.uris.size < 2) return
         if (id == key) { pause(); release(c, save = false); owns = false; key = "" }
         val s = sp(c)
@@ -196,7 +205,7 @@ object Audiobook {
             Book(k, fileTitle(c, u), listOf(u), listOf(b.durs.getOrElse(i) { 0 }))
         }
         e.remove("$id.i").remove("$id.p").remove("$id.done").apply()
-        saveLibrary(c, l.flatMap { if (it.id == id) parts else listOf(it) })
+        editLibrary(c) { l -> l.flatMap { if (it.id == id) parts else listOf(it) } }
     }
 
     /** Fyller i längder som saknas och delar upp mappar som lades in innan appen kunde skilja på bok och kapitel. */
@@ -214,15 +223,20 @@ object Audiobook {
         } catch (_: Exception) {}
     }
 
+    /** Tar bort boken ur biblioteket och raderar filerna om appen själv har sparat dem. Körs på bakgrundstråd. */
     fun removeBook(c: Context, id: String) {
-        if (id == key) { release(c, save = false); owns = false; key = ""; BookSession.update(c) }
-        library(c).firstOrNull { it.id == id }?.let {
-            // Kom ihåg borttagna böcker, så att den automatiska hämtningen inte lägger tillbaka dem.
-            sp(c).edit().putStringSet("removed", (sp(c).getStringSet("removed", null) ?: emptySet()) + fileTitle(c, it.uris[0])).apply()
-            deleteOwnFiles(it)
+        if (id == key) { wantPlay = false; release(c, save = false); owns = false; key = ""; files = emptyList(); BookSession.update(c) }
+        val b = library(c).firstOrNull { it.id == id } ?: return
+        // Kom ihåg borttagna böcker, så att den automatiska hämtningen inte lägger tillbaka dem.
+        val name = fileTitle(c, b.uris[0])
+        synchronized(libLock) {
+            val s = sp(c)
+            s.edit().putStringSet("removed", (s.getStringSet("removed", null) ?: emptySet()) + name)
+                .remove("$id.i").remove("$id.p").remove("$id.done").apply()
+            saveLibrary(c, library(c).filter { it.id != id })
         }
-        saveLibrary(c, library(c).filter { it.id != id })
-        sp(c).edit().remove("$id.i").remove("$id.p").remove("$id.done").apply()
+        deleteOwnFiles(b)
+        DebugLog.log("Ljudbok borttagen: ${b.title}")
     }
 
     /** Boken en knapp ska starta. Tomt val, eller en bok som inte längre finns i biblioteket, betyder den man lyssnar på nu. */
