@@ -248,6 +248,32 @@ def tower_r(y):
 USB_DZ, USB_W, USB_H = 1.5, 11.0, 5.6     # USB-C-öppning: höjdskifte, bredd, höjd (mm)
 
 
+# FIN: stegat USB-hål. Innerst en 0,95 mm tjock krage tätt runt kontaktens metallskal (8,94 x 3,2) som tar lasten från
+# kabeln, utanför den en försänkning för kabelns plasthylsa (högst 12,35 x 6,5 enligt USB-C-standarden).
+# Höjden mätt i foto av monterad låda 2027-01-01: kontaktens mitt 1,66 mm över det gamla hålets mitt (16,4) = 18,06.
+FUSB_Z = 18.05
+FUSB_W, FUSB_H = 9.34, 3.75        # skalet + 0,2 per sida; i höjd + 0,25/0,3 (lödhöjd och att bryggan hänger lite)
+FUSB_COLLAR = 0.95                 # skalet når 0,99 in i väggen, så pluggen bottnar mot kontakten och inte mot lådan
+FUSB_OW, FUSB_OH = 12.5, 6.6       # försänkningen
+
+
+def fine_usb(base):
+    """Stegat USB-hål. Snäppspåret fylls igen mitt för kontakten (lockets läpp har ändå ett urtag där)."""
+    yi, yo = END_Y, END_Y - WALL
+    base = base.union(cq.Workplane("XY").workplane(offset=GROOVE_Z0 - 0.2).center(0, yi - 0.45).rect(15.6, 0.9).extrude(GROOVE_Z1 - GROOVE_Z0 + 0.4))
+    def slot(w, h, y0, y1, w2=None, h2=None):              # från y0 till y1 (y1 < y0 = utåt)
+        a = cq.Workplane("XZ", origin=(0, y0, FUSB_Z)).slot2D(w, h)
+        if w2 is None:
+            return a.extrude(y0 - y1)
+        b = cq.Workplane("XZ", origin=(0, y1, FUSB_Z)).slot2D(w2, h2)
+        return cq.Workplane(obj=cq.Solid.makeLoft([a.wires().val() if a.wires().size() else a.val(), b.wires().val() if b.wires().size() else b.val()], True))
+    base = base.cut(slot(FUSB_W, FUSB_H, yi + 1, yo - 1))
+    base = base.cut(slot(FUSB_OW, FUSB_OH, yi - FUSB_COLLAR, yo - 1))
+    base = base.cut(slot(FUSB_W + 0.5, FUSB_H + 0.5, yi, yi - 0.25, FUSB_W, FUSB_H))          # infasning inifrån
+    base = base.cut(slot(FUSB_OW, FUSB_OH, yo + 0.4, yo, FUSB_OW + 0.8, FUSB_OH + 0.8))        # fasad ytterkant
+    return base
+
+
 def make_base():
     if FIN:
         base = fine_slab([(0.0, FIN_BASE[0]), (FIN_BASE[1], 0.0), (LID_Z - REVEAL, 0.0), (LID_Z, REVEAL)])
@@ -292,9 +318,12 @@ def make_base():
     usb_z = BOARD_Z + BOARD_T + 1.0 + 1.6   # XIAO lödd platt mot kortet (ingen plastlist)
     # Uppmätt på utskriven låda: kontakten sitter 1,5 mm högre än modellen (XIAO ligger på lödtenn). Öppningen 11,0 x 5,6 (förut 12,5 x 7,0).
     slot = cq.Workplane("XZ").workplane(offset=-END_Y - 2.0).center(0, usb_z + USB_DZ).slot2D(USB_W, USB_H, 0).extrude(WALL + 6)
-    base = base.cut(slot)
+    if not FIN:
+        base = base.cut(slot)
     # Snäppspår runt hela insidan av väggen (lockets vulst klickar i här)
     base = base.cut(extrude_poly(INNER.buffer(GROOVE_D).difference(INNER.buffer(-0.5)), GROOVE_Z1 - GROOVE_Z0, GROOVE_Z0))
+    if FIN:
+        base = fine_usb(base)
     # Skåra i överkanten vid huvudets front: sätt in ett mynt/en nagel och bänd upp locket
     fy = pcb.HEAD_R + GAP + WALL
     base = base.cut(cq.Workplane("XY").workplane(offset=LID_Z - NOTCH_D).center(0, fy - 1.0).rect(NOTCH_W, 6.0).extrude(NOTCH_D + 1))
@@ -495,6 +524,9 @@ if __name__ == "__main__":
     for p in probs:
         print("  ", p)
     cq.exporters.export(base, f"{OUT}/underdel.stl", tolerance=TOL, angularTolerance=ATOL)
+    if FIN:   # provbit: bara gaveln med närmaste skruvtorn, för att prova USB-hålet innan hela underdelen skrivs ut
+        cut = base.intersect(cq.Workplane("XY").box(80, 45, 60, centered=(True, False, False)).translate((0, END_Y - WALL - 1, -1)))
+        cq.exporters.export(cut, f"{OUT}/provbit_usb.stl", tolerance=TOL, angularTolerance=ATOL)
     cq.exporters.export(lid, f"{OUT}/lock.stl", tolerance=TOL, angularTolerance=ATOL)
     flipped = lid.rotate((0, 0, 0), (1, 0, 0), 180)
     flipped = flipped.translate((0, 0, -flipped.val().BoundingBox().zmin))
