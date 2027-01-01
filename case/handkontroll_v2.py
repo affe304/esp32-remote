@@ -16,7 +16,8 @@ if MINDRE:
 else:
     import pcb  # noqa: E402  (kortets kontur, knappar och hål)
 
-OUT = "out_mindre" if MINDRE else "out_v2"
+FIN = MINDRE and os.environ.get("FIN", "0") == "1"   # fin finish: släta 60°-faser och äkta bågar i ytterkonturen
+OUT = ("out_mindre_fin" if FIN else "out_mindre") if MINDRE else "out_v2"
 WALL = 2.2
 BASE_CH = 2.5        # 45° fas runt botten (skrivs ut utan överhäng)
 LID_CH = 1.8         # 45° fas på lockets överkant
@@ -98,6 +99,54 @@ def shaped_slab(poly, z0, z1, r_bot=0.0, r_top=0.0, ch_bot=0.0, ch_top=0.0, step
         sl = extrude_poly(poly.buffer(-d, 32) if d > 0 else poly, b - a, a)
         solid = sl if solid is None else solid.union(sl)
     return solid
+
+
+# --- Fin finish (FIN=1) ---------------------------------------------------------------------------
+# Faserna är släta ytor i stället för 0,2 mm-trappsteg och står 60° från byggplattan i stället för 45°:
+# varje lager hänger då ut 0,58 x lagerhöjden i stället för 1,0 x. Samma yttermått och passform som förut.
+# Höjderna går jämnt ut med första lager 0,2 + 0,12 mm-lager.
+FIN_BASE = (1.64, 2.84)     # underdelens bottenkant: bredd, höjd
+FIN_LID = (1.15, 2.0)      # lockets överkant: bredd, höjd
+FIN_HOLE = (0.32, 0.56)     # knapphålens kant mot plattan (annars ger första lagret en vass läpp)
+FIN_RING = (0.5, 0.87)     # skyddsramens överkant, båda sidor
+FIN_FOOT = (0.2, 0.35)     # skyddsramens limsida
+
+
+def outer_wire(d, z):
+    """Ytterkonturen d mm innanför utsidan, av äkta bågar och linjer (huvud, mjuk midja, skaft)."""
+    o = GAP + WALL
+    R, hw, yb, rc, rn = pcb.HEAD_R + o - d, pcb.TAIL_W / 2 + o - d, -(pcb.TAIL_END + o) + d, 3.0 + o - d, NECK_R + d
+    cx = hw + rn
+    cy = -math.sqrt((R + rn) ** 2 - cx ** 2)
+    tx, ty = cx * R / (R + rn), cy * R / (R + rn)
+    a = math.atan2(ty - cy, tx - cx)                      # midjans båge: från huvudet till skaftet
+    am = (a + math.pi) / 2
+    nm = (cx + rn * math.cos(am), cy + rn * math.sin(am))
+    k = rc * (1 - math.sqrt(0.5))
+    w = (cq.Workplane("XY").workplane(offset=z).moveTo(tx, ty)
+         .threePointArc(nm, (hw, cy)).lineTo(hw, yb + rc)
+         .threePointArc((hw - k, yb + k), (hw - rc, yb)).lineTo(-(hw - rc), yb)
+         .threePointArc((-(hw - k), yb + k), (-hw, yb + rc)).lineTo(-hw, cy)
+         .threePointArc((-nm[0], nm[1]), (-tx, ty)).threePointArc((0, R), (tx, ty)).close())
+    return w.val()
+
+
+def fine_slab(prof):
+    """Solid genom profilen [(z, indrag), ...] med släta faser."""
+    out = None
+    for (z0, d0), (z1, d1) in zip(prof, prof[1:]):
+        s = cq.Workplane(obj=cq.Solid.makeLoft([outer_wire(d0, z0), outer_wire(d1, z1)], True))
+        out = s if out is None else out.union(s)
+    return out
+
+
+def fine_ring():
+    """Skyddsramen som limmas på originallocket, limsidan nedåt."""
+    h, a, b = CAP_TOP + RING_TOP - TOP_Z, RING_IN, RING_IN + RING_W
+    (w, wh), (f, fh) = FIN_RING, FIN_FOOT
+    outer = fine_slab([(0, a + f), (fh, a), (h - wh, a), (h, a + w)])
+    inner = fine_slab([(-0.1, b - f), (0, b - f), (fh, b), (h - wh, b), (h, b - w), (h + 0.1, b - w)])
+    return outer.cut(inner)
 
 
 def cyl(x, y, r, h, z0):
@@ -200,7 +249,10 @@ USB_DZ, USB_W, USB_H = 1.5, 11.0, 5.6     # USB-C-öppning: höjdskifte, bredd, 
 
 
 def make_base():
-    base = shaped_slab(OUTER, 0.0, LID_Z, ch_bot=BASE_CH, ch_top=REVEAL)   # 45° fas mot bädden (inget överhäng), halva skuggspåret upptill
+    if FIN:
+        base = fine_slab([(0.0, FIN_BASE[0]), (FIN_BASE[1], 0.0), (LID_Z - REVEAL, 0.0), (LID_Z, REVEAL)])
+    else:
+        base = shaped_slab(OUTER, 0.0, LID_Z, ch_bot=BASE_CH, ch_top=REVEAL)   # 45° fas mot bädden (inget överhäng), halva skuggspåret upptill
     base = base.cut(extrude_poly(INNER, LID_Z, FLOOR))
     # Kortstöd
     for (x, y) in HEAD_BOLTS:
@@ -219,6 +271,9 @@ def make_base():
             cx, cy = sx * (bw / 2 + 0.6), sy * (bh / 2 + 0.6)
             base = base.union(cq.Workplane("XY").workplane(offset=FLOOR).center(cx, cy - sy * 4).rect(1.2, 8).extrude(4))
             base = base.union(cq.Workplane("XY").workplane(offset=FLOOR).center(cx - sx * 4, cy).rect(8, 1.2).extrude(4))
+    if FIN:      # skruvtornet nuddade batterilisten längs en kant (ej tät fil): låt dem gå ihop på riktigt
+        x, y = BOARD_SCREWS[2]
+        base = base.union(cq.Workplane("XY").workplane(offset=FLOOR).center(x, y + 2.6).rect(1.6, 1.2).extrude(4))
     # Mindre: andra batterifack i skaftet för vanliga 500 mAh-celler (503035 / 29 x 36 x 4,75), högst 31 x 38 x 5,5 mm
     if MINDRE:
         bw2, bh2, cy2 = BATT2
@@ -303,7 +358,10 @@ def make_frame():
 
 
 def make_lid(groove=False):
-    lid = shaped_slab(OUTER, LID_Z, TOP_Z, ch_top=LID_CH, ch_bot=REVEAL)   # 45° fas på lockkanten (ligger mot bädden vid utskrift)
+    if FIN:
+        lid = fine_slab([(LID_Z, REVEAL), (LID_Z + REVEAL, 0.0), (TOP_Z - FIN_LID[1], 0.0), (TOP_Z, FIN_LID[0])])
+    else:
+        lid = shaped_slab(OUTER, LID_Z, TOP_Z, ch_top=LID_CH, ch_bot=REVEAL)   # 45° fas på lockkanten (ligger mot bädden vid utskrift)
     lip = extrude_poly(INNER.buffer(-LIP_GAP).difference(INNER.buffer(-LIP_IN)), LIP_H, LID_Z - LIP_H)
     for k, out in enumerate(BEAD):                     # vulst byggd i 0,2 mm-skikt: sned undersida, brantare ovansida
         z = BEAD_Z0 + 0.2 * k
@@ -335,6 +393,15 @@ def make_lid(groove=False):
         else:
             h = cq.Workplane("XY").workplane(offset=LID_Z - 3).center(x, y).rect(size + 2 * CLR, size + 2 * CLR).extrude(LID_T + COLLAR_H + 4).edges("|Z").fillet(2.0 + CLR)
         lid = lid.cut(h)
+        if FIN:
+            w, wh = FIN_HOLE
+            def hole(e, z):
+                wp = cq.Workplane("XY").workplane(offset=z).center(x, y)
+                if shape == "round":
+                    return wp.circle(size / 2 + CLR + e).val()
+                q = size + 2 * (CLR + e)
+                return wp.rect(q, q).extrude(1).edges("|Z").fillet(2.0 + CLR + e).faces("<Z").wires().val()
+            lid = lid.cut(cq.Workplane(obj=cq.Solid.makeLoft([hole(0.0, TOP_Z - wh), hole(w, TOP_Z)], True)))
     return lid
 
 
@@ -420,18 +487,21 @@ def checks(base, lid):
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
+    TOL, ATOL = (0.005, 0.03) if FIN else (0.05, 0.2)   # finare trianglar: inga synliga facetter
     base, usb_z = make_base()
     lid = make_lid()
     probs = checks(base, lid)
     print("Kontroll:", "OK" if not probs else "")
     for p in probs:
         print("  ", p)
-    cq.exporters.export(base, f"{OUT}/underdel.stl", tolerance=0.05, angularTolerance=0.2)
-    cq.exporters.export(lid, f"{OUT}/lock.stl", tolerance=0.05, angularTolerance=0.2)
+    cq.exporters.export(base, f"{OUT}/underdel.stl", tolerance=TOL, angularTolerance=ATOL)
+    cq.exporters.export(lid, f"{OUT}/lock.stl", tolerance=TOL, angularTolerance=ATOL)
     flipped = lid.rotate((0, 0, 0), (1, 0, 0), 180)
     flipped = flipped.translate((0, 0, -flipped.val().BoundingBox().zmin))
-    cq.exporters.export(flipped, f"{OUT}/lock_utskrift.stl", tolerance=0.05, angularTolerance=0.2)
-    if os.environ.get("FRAME", "1") == "1":
+    cq.exporters.export(flipped, f"{OUT}/lock_utskrift.stl", tolerance=TOL, angularTolerance=ATOL)
+    if FIN:
+        cq.exporters.export(fine_ring(), f"{OUT}/skyddsram_palimmad.stl", tolerance=TOL, angularTolerance=ATOL)
+    elif os.environ.get("FRAME", "1") == "1":
         lid_r = make_lid(groove=True)
         frame = make_frame()
         cq.exporters.export(lid_r, f"{OUT}/lock_ram.stl", tolerance=0.05, angularTolerance=0.2)
@@ -446,7 +516,7 @@ if __name__ == "__main__":
         print("Ram/lock överlapp (mm3):", round(ov.val().Volume(), 2) if ov.vals() else 0, " ramhöjd över lock:", round(CAP_TOP + RING_TOP - TOP_Z, 1))
     cq.exporters.export(make_board(), f"{OUT}/kretskort_3d.stl", tolerance=0.1, angularTolerance=0.3)
     for (key, shape, size, flange, sym) in CAPS:
-        cq.exporters.export(make_cap(shape, size, flange, sym), f"{OUT}/knapp_{key.lower()}.stl", tolerance=0.03, angularTolerance=0.15)
+        cq.exporters.export(make_cap(shape, size, flange, sym), f"{OUT}/knapp_{key.lower()}.stl", tolerance=0.005 if FIN else 0.03, angularTolerance=0.05 if FIN else 0.15)
     bb = base.val().BoundingBox()
     print(f"Ytter: {bb.xlen:.1f} x {bb.ylen:.1f} x {TOP_Z:.1f} mm, knappar till {CAP_TOP:.1f}")
     print(f"ACT_Z={ACT_Z:.1f} LID_Z={LID_Z:.1f} USB-mitt z={usb_z:.1f}")
