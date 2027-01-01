@@ -153,7 +153,7 @@ object Audiobook {
      * Anropas av tjänsten några gånger i minuten.
      */
     fun autoSync(c: Context) {
-        if (links(c).isEmpty() || !autoFetch(c) || isPlaying || !syncing.compareAndSet(false, true)) return
+        if (links(c).isEmpty() || !autoFetch(c) || isPlaying || BookFetch.status != null || !syncing.compareAndSet(false, true)) return
         try { syncIfDue(c) } finally { syncing.set(false) }
     }
 

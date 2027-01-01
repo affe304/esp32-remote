@@ -133,6 +133,22 @@ for k in (1, 2):
     note(sh("adb logcat -d | grep -iE 'Permission Denial|SecurityException|content://media' | tail -6"))
     if k == 1: adb("input keyevent 4"); adb(f"am start -n {PKG}/.MainActivity --es open books"); time.sleep(3); shot("12b_delad")
 t = texts(); shot("12c_delad_igen"); check("delad fil hamnar i biblioteket en gång", sum(x == "Saga 4 - Test" for x in t) == 1, q[:300] + str(t))
+# Hämtning ska fortsätta när man lämnar sidan, går ur appen och släcker skärmen
+import http.server, threading
+DATA = open("s3.mp3", "rb").read()
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Length", str(len(DATA))); self.send_header("Content-Disposition", 'attachment; filename="Saga 5 - Hamtad.mp3"'); self.end_headers()
+        for i in range(0, len(DATA), len(DATA)//60): self.wfile.write(DATA[i:i+len(DATA)//60]); self.wfile.flush(); time.sleep(1)
+threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", 8099), H).serve_forever, daemon=True).start()
+start(); tap("Lägg till bok"); tap("Delad länk"); tap("Klistra in länken"); adb("input text http://10.0.2.2:8099/saga5.mp3"); time.sleep(1); tap("Hämta"); time.sleep(5); shot("12g_hamtar")
+check("hämtning pågår", any(x.startswith("Hämtar") for x in texts()), str(texts()))
+adb("input keyevent 4"); time.sleep(2); up(); t = texts(); shot("12h_huvudsida_hamtar"); check("läget syns på huvudsidan", any(x.startswith("Hämtar") for x in t), str(t))
+adb("input keyevent 3"); time.sleep(1); adb("cmd statusbar expand-notifications"); shot("12i_avisering"); adb("cmd statusbar collapse"); adb("input keyevent 26"); time.sleep(65)
+check("avisering när det är klart", "La till Saga 5" in adb("dumpsys notification --noredact"))
+adb("input keyevent 224"); adb("wm dismiss-keyguard"); time.sleep(1); start(); t = texts(); shot("12j_klar")
+check("boken hämtades klart i bakgrunden", "Saga 5 - Hamtad" in t and str(len(DATA)) in adb(f"find {D}/files/books -name '*Hamtad*' -exec stat -c %s {{}} +"), str(t))
 # Ta bort böcker: från listan (en som spelar) och inifrån boken
 def files(): return adb(f"find {D}/files/books -type f")
 S2, S3 = "Saga 2 - Den langa vandringen till fyren", "Saga 3 - Vintern da sjon sjong"

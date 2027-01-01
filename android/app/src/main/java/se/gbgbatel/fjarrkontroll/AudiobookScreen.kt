@@ -74,7 +74,7 @@ private fun RoundButton(label: String, size: Dp, bg: Color = Color.Transparent, 
 @Composable
 fun AudiobookEntryCard(open: () -> Unit) {
     val ctx = LocalContext.current
-    val n = remember { Audiobook.library(ctx).size }
+    val n = remember(BookFetch.version) { Audiobook.library(ctx).size }
     Card(onClick = open, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
@@ -82,7 +82,7 @@ fun AudiobookEntryCard(open: () -> Unit) {
             }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text("Ljudböcker", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text(when (n) { 0 -> "Lägg till din första bok"; 1 -> "1 bok"; else -> "$n böcker" }, fontSize = 14.sp, color = muted)
+                Text(BookFetch.status ?: when (n) { 0 -> "Lägg till din första bok"; 1 -> "1 bok"; else -> "$n böcker" }, fontSize = 14.sp, color = muted)
             }
             Chevron()
         }
@@ -114,7 +114,7 @@ fun AudiobookScreen(onBack: () -> Unit) {
     var lib by remember { mutableStateOf(Audiobook.sorted(Audiobook.library(ctx))) }
     var state by remember { mutableStateOf(now(ctx, lib)) }
     var openId by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf<String?>(null) }
+    val busy = BookFetch.status
     var addSheet by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<Audiobook.Book?>(null) }
     var renaming by remember { mutableStateOf<Audiobook.Book?>(null) }
@@ -130,23 +130,15 @@ fun AudiobookScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { delay(5000); if (Audiobook.library(ctx).size != lib.size) reload() } }
     BackHandler { if (openId != null) openId = null else onBack() }
 
-    fun add(work: () -> Pair<String, List<Uri>>) {
-        busy = "Läser in …"
-        scope.launch {
-            try {
-                val new = withContext(Dispatchers.IO) {
-                    val (title, files) = work()
-                    if (files.isEmpty()) throw java.io.IOException("hittade inga ljudfiler")
-                    Audiobook.addBooks(ctx, title, files)
-                }
-                reload()
-                say(when (new.size) { 0 -> "Allt fanns redan i biblioteket"; 1 -> "La till ${new[0]}"; else -> "La till ${new.size} böcker" })
-            } catch (e: Exception) {
-                DebugLog.log("Lägg till bok: ${e.javaClass.simpleName} ${e.message}")
-                say("Det gick inte: ${e.message}")
-            }
-            busy = null
-        }
+    LaunchedEffect(BookFetch.version) { reload(); links = Audiobook.links(ctx) }
+    LaunchedEffect(BookFetch.message) { BookFetch.message?.let { say(it); BookFetch.message = null } }
+
+    fun add(work: ((String) -> Unit) -> Pair<String, List<Uri>>) = BookFetch.start(ctx, "Läser in …") { show ->
+        val (title, files) = work(show)
+        if (files.isEmpty()) throw java.io.IOException("hittade inga ljudfiler")
+        show("Läser in …")
+        val new = Audiobook.addBooks(ctx.applicationContext, title, files)
+        when (new.size) { 0 -> "Allt fanns redan i biblioteket"; 1 -> "La till ${new[0]}"; else -> "La till ${new.size} böcker" }
     }
 
     LaunchedEffect(sharedBooks, busy) {
@@ -154,16 +146,9 @@ fun AudiobookScreen(onBack: () -> Unit) {
         if (s.isNotEmpty() && busy == null) { sharedBooks = emptyList(); add { Audiobook.importShared(ctx, s) } }
     }
 
-    fun fetchNew() {
-        busy = "Letar efter nya böcker …"
-        scope.launch {
-            try {
-                val new = withContext(Dispatchers.IO) { Audiobook.fetchNew(ctx) { mb -> busy = "Letar efter nya böcker … $mb MB" } }
-                reload()
-                say(if (new.isEmpty()) "Inga nya böcker" else "Nytt: " + new.joinToString(", "))
-            } catch (e: Exception) { say("Det gick inte: ${e.message}") }
-            busy = null
-        }
+    fun fetchNew() = BookFetch.start(ctx, "Letar efter nya böcker …") { show ->
+        val new = Audiobook.fetchNew(ctx.applicationContext) { mb -> show("Letar efter nya böcker … $mb MB") }
+        if (new.isEmpty()) "Inga nya böcker" else "Nytt: " + new.joinToString(", ")
     }
 
     fun play(b: Audiobook.Book) {
@@ -216,6 +201,7 @@ fun AudiobookScreen(onBack: () -> Unit) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(t, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("Du kan lämna sidan eller släcka skärmen. Hämtningen fortsätter.", fontSize = 13.sp, color = muted)
                     }
                 }
             } }
@@ -265,10 +251,10 @@ fun AudiobookScreen(onBack: () -> Unit) {
     if (linkDlg) TextDialog("Delad länk", "Klistra in länken", "", "Hämta", "Böckerna sparas på telefonen. Är det en mapp hämtar appen sedan själv nya böcker som läggs i den.", { linkDlg = false }) { t ->
         linkDlg = false
         if (!t.startsWith("http")) say("Länken måste börja med https")
-        else add {
-            Audiobook.download(ctx, t) { mb -> busy = "Hämtar … $mb MB" }.also {
+        else add { show ->
+            Audiobook.download(ctx.applicationContext, t) { mb -> show("Hämtar … $mb MB") }.also {
                 // Bara mappar är värda att titta i igen
-                if (Audiobook.isFolderLink(t)) { Audiobook.setLinks(ctx, Audiobook.links(ctx) + t); links = Audiobook.links(ctx) }
+                if (Audiobook.isFolderLink(t)) Audiobook.setLinks(ctx, Audiobook.links(ctx) + t)
             }
         }
     }
