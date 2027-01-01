@@ -125,7 +125,6 @@ fun AudiobookScreen(onBack: () -> Unit) {
     fun reload() { lib = Audiobook.sorted(Audiobook.library(ctx)); state = now(ctx, lib) }
     fun say(t: String) { scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(t) } }
 
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Audiobook.upgrade(ctx) }; reload() }
     LaunchedEffect(Unit) { while (true) { state = now(ctx, lib); delay(400) } }
     LaunchedEffect(Unit) { while (true) { delay(5000); if (Audiobook.library(ctx).size != lib.size) reload() } }
     BackHandler { if (openId != null) openId = null else onBack() }
@@ -133,13 +132,15 @@ fun AudiobookScreen(onBack: () -> Unit) {
     LaunchedEffect(BookFetch.version) { reload(); links = Audiobook.links(ctx) }
     LaunchedEffect(BookFetch.message) { BookFetch.message?.let { say(it); BookFetch.message = null } }
 
-    fun add(work: ((String) -> Unit) -> Pair<String, List<Uri>>) = BookFetch.start(ctx, "Läser in …") { show ->
-        val (title, files) = work(show)
-        if (files.isEmpty()) throw java.io.IOException("hittade inga ljudfiler")
+    fun addAll(fromLink: Boolean, work: ((String) -> Unit) -> List<Pair<String, List<Uri>>>) = BookFetch.start(ctx, "Läser in …") { show ->
+        val found = work(show).filter { it.second.isNotEmpty() }
+        if (found.isEmpty()) throw java.io.IOException("hittade inga ljudfiler")
         show("Läser in …")
-        val new = Audiobook.addBooks(ctx.applicationContext, title, files)
+        val new = found.flatMap { (title, files) -> Audiobook.addBooks(ctx.applicationContext, title, files, fromLink = fromLink) }
         when (new.size) { 0 -> "Allt fanns redan i biblioteket"; 1 -> "La till ${new[0]}"; else -> "La till ${new.size} böcker" }
     }
+
+    fun add(work: () -> Pair<String, List<Uri>>) = addAll(false) { listOf(work()) }
 
     LaunchedEffect(sharedBooks, busy) {
         val s = sharedBooks
@@ -149,6 +150,13 @@ fun AudiobookScreen(onBack: () -> Unit) {
     fun fetchNew() = BookFetch.start(ctx, "Letar efter nya böcker …") { show ->
         val new = Audiobook.fetchNew(ctx.applicationContext) { mb -> show("Letar efter nya böcker … $mb MB") }
         if (new.isEmpty()) "Inga nya böcker" else "Nytt: " + new.joinToString(", ")
+    }
+
+    // En klump från en äldre version är borttagen: hämta sagorna på nytt direkt, annars tar nattsynken det.
+    LaunchedEffect(Unit) {
+        val again = withContext(Dispatchers.IO) { Audiobook.upgrade(ctx) }
+        reload()
+        if (again && Audiobook.onWifi(ctx)) fetchNew()
     }
 
     fun play(b: Audiobook.Book) {
@@ -251,7 +259,7 @@ fun AudiobookScreen(onBack: () -> Unit) {
     if (linkDlg) TextDialog("Delad länk", "Klistra in länken", "", "Hämta", "Böckerna sparas på telefonen. Är det en mapp hämtar appen sedan själv nya böcker som läggs i den.", { linkDlg = false }) { t ->
         linkDlg = false
         if (!t.startsWith("http")) say("Länken måste börja med https")
-        else add { show ->
+        else addAll(true) { show ->
             Audiobook.download(ctx.applicationContext, t) { mb -> show("Hämtar … $mb MB") }.also {
                 // Bara mappar är värda att titta i igen
                 if (Audiobook.isFolderLink(t)) Audiobook.setLinks(ctx, Audiobook.links(ctx) + t)

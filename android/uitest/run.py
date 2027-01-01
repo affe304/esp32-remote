@@ -159,6 +159,23 @@ tap(S3); tap("Fler val"); tap("Ta bort"); tap("Ta bort boken"); time.sleep(2); t
 b = [n for n in nodes() if n[0] == "Skärgårdsdeckaren"][0][2]; x, y = (b[0]+b[2])//2, (b[1]+b[3])//2
 adb(f"input swipe {x} {y} {x} {y} 900"); time.sleep(1); t = texts(); check("långtryck visar valen", "Ta bort" in t and "Byt namn" in t, str(t)); adb("input keyevent 4")
 adb(f"am force-stop {PKG}"); start(); t = texts(); check("borttagna är borta efter omstart", S2 not in t and S3 not in t and "Skärgårdsdeckaren" in t, str(t))
+# En klump från en äldre version (delad mapp med undermappar och programfiler) ska bli en bok per saga
+import io, zipfile, json as js
+buf = io.BytesIO(); z = zipfile.ZipFile(buf, "w")
+for loc, n in (("s2.mp3", "Saga 02 - Den langa vandringen till fyren.mp3"), ("s3.mp3", "Saga 03 - Vintern da sjon sjong.mp3"), ("k1.mp3", "Mansklig rost/ljud/kapitel/Saga 02 00.mp3"), ("k2.mp3", "Mansklig rost/ljud/kapitel/Saga 02 01.mp3"), ("run.py", "Mansklig rost/las-in-sagor.ps1")): z.write(loc, n)
+z.close(); ZIP = buf.getvalue()
+class Z(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Length", str(len(ZIP))); self.send_header("Content-Disposition", 'attachment; filename="PP Sagor.zip"'); self.end_headers(); self.wfile.write(ZIP)
+threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", 8098), Z).serve_forever, daemon=True).start()
+seed([("x", "PP Sagor", [("run.py", "0001_las-in-sagor.ps1"), ("s3.mp3", "0002_Saga 3 - Vintern da sjon sjong.mp3"), ("k1.mp3", "0003_Saga 02 00.mp3")])])
+x = open("a.xml").read().replace("</map>", '<set name="links"><string>http://10.0.2.2:8098/dropbox.com/scl/fo/PP</string></set><boolean name="splitDone" value="true" /></map>'); open("a.xml", "w").write(x)
+sh(f"adb push a.xml {D}/shared_prefs/audiobook.xml"); u = adb(f"stat -c %u {D}").strip(); adb(f"chown -R {u}:{u} {D}/shared_prefs; restorecon -R {D}")
+start(); time.sleep(12); t = texts(); shot("12k_klump")
+if "Saga 02 - Den langa vandringen till fyren" not in t: note("ingen egen hämtning, trycker", str(t)); down(); tap("Hämta nya nu"); time.sleep(12); up(); t = texts()
+check("klumpen blev en bok per saga", "PP Sagor" not in t and sum(x.startswith("Saga 0") for x in t) == 2, str(t))
+check("bara sagorna sparade", files().count(".mp3") == 2 and ".ps1" not in files(), files())
 adb("cmd uimode night yes"); time.sleep(3); shot("13_mork_spelare"); start(); adb("input keyevent 4"); shot("14_mork_bibliotek")
 crash = sh("adb logcat -d -b crash"); check("ingen krasch", PKG not in crash, crash[-1500:])
 note(sh("adb logcat -d -s Fjarrkontroll | tail -60"))

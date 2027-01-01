@@ -107,27 +107,67 @@ object Audiobook {
 
     private fun fileTitle(c: Context, u: Uri) = cleanTitle(displayName(c, u))
 
+    private fun hasCover(c: Context, b: Book) = try {
+        val r = MediaMetadataRetriever()
+        r.setDataSource(c, b.uris[0])
+        val has = r.embeddedPicture != null
+        r.release()
+        has
+    } catch (e: Exception) { false }
+
     /**
      * Lägger till filer som en bok, eller som en bok per fil när de ser ut att vara separata böcker.
-     * En hämtad bok som redan finns (samma namn) behålls med sin plats, och den nya kopian raderas.
+     * En hämtad bok som redan finns behålls med sin plats, och den nya kopian raderas.
+     * fromLink: filerna kommer från en delad länk. Då ersätter en ny inläsning av samma bok den gamla.
      * Returnerar titlarna på det som faktiskt är nytt. Körs på bakgrundstråd.
      */
-    fun addBooks(c: Context, title: String, uris: List<Uri>, skipRemoved: Boolean = false): List<String> {
+    fun addBooks(c: Context, title: String, uris: List<Uri>, skipRemoved: Boolean = false, fromLink: Boolean = false): List<String> {
         val durs = durations(c, uris)
         val new = if (looksSeparate(durs) || uris.size == 1)
             uris.mapIndexed { i, u -> Book(keyOf(listOf(u)), fileTitle(c, u), listOf(u), listOf(durs[i])) }
         else listOf(Book(keyOf(uris), title, uris, durs))
-        return synchronized(libLock) {
-        val old = library(c)
-        val added = new.filter { n ->
-            val dup = old.any { it.id == n.id || (it.uris.size == n.uris.size && it.totalMs == n.totalMs && fileTitle(c, it.uris[0]) == fileTitle(c, n.uris[0])) }
-            val gone = skipRemoved && fileTitle(c, n.uris[0]) in (sp(c).getStringSet("removed", null) ?: emptySet())
-            if ((dup || gone) && old.none { it.id == n.id }) deleteOwnFiles(n)
-            !dup && !gone
+        val s = sp(c)
+        fun norm(b: Book) = BookFiles.norm(fileTitle(c, b.uris[0]))
+        fun own(b: Book) = b.uris.size == 1 && b.uris[0].scheme == "file"
+        val removed = (s.getStringSet("removed", null) ?: emptySet()).map { BookFiles.norm(it) }
+        val added = ArrayList<String>()
+        synchronized(libLock) {
+        var lib = library(c)
+        for (n in new) {
+            if (lib.any { it.id == n.id }) continue
+            val name = norm(n)
+            val dup = lib.firstOrNull { it.uris.size == n.uris.size && it.totalMs == n.totalMs &&
+                (norm(it) == name || n.uris.size == 1 && n.totalMs >= 10 * 60_000 && BookFiles.related(fileTitle(c, it.uris[0]), fileTitle(c, n.uris[0]))) }
+            val gone = skipRemoved && name in removed && lib.none { norm(it) == name } || "$name|${n.totalMs}" in (s.getStringSet("replaced", null) ?: emptySet())
+            val old = if (!fromLink || !own(n) || gone) null
+                else if (dup != null) dup.takeIf { own(it) && !hasCover(c, it) && hasCover(c, n) }       // samma ljud, men nu med omslag
+                else lib.firstOrNull { own(it) && norm(it) == name && it.totalMs > 0 && n.totalMs > 0 }   // ny inläsning
+            when {
+                // Byt inte fil mitt i lyssningen, det görs vid nästa synk.
+                old != null && old.id == key && isPlaying -> deleteOwnFiles(n)
+                old != null -> { lib = lib.map { if (it.id == old.id) swap(c, old, n) else it }; saveLibrary(c, lib); deleteOwnFiles(old); added += n.title }
+                dup != null || gone -> deleteOwnFiles(n)
+                else -> { lib = lib + n; added += n.title }
+            }
         }
-        saveLibrary(c, old + added)
-        added.map { it.title }
+        saveLibrary(c, lib)
         }
+        return added
+    }
+
+    /** Låter den nya filen ta över den gamla bokens plats, och namnet om man har bytt det. */
+    private fun swap(c: Context, old: Book, new: Book): Book {
+        val s = sp(c)
+        if (old.id == key) { release(c, save = true); owns = false; key = ""; files = emptyList(); BookSession.update(c) }
+        val e = s.edit()
+        if (s.getBoolean("${old.id}.done", false)) e.putBoolean("${new.id}.done", true)
+        else e.putInt("${new.id}.p", BookFiles.scale(s.getInt("${old.id}.p", 0), old.totalMs, new.totalMs))
+        if (s.getString("last", null) == old.id) e.putString("last", new.id)
+        if (old.totalMs != new.totalMs)
+            e.putStringSet("replaced", (s.getStringSet("replaced", null) ?: emptySet()) + "${BookFiles.norm(fileTitle(c, old.uris[0]))}|${old.totalMs}")
+        e.remove("${old.id}.i").remove("${old.id}.p").remove("${old.id}.done").apply()
+        DebugLog.log("Ljudbok: ${old.title} ersatt av en ny inläsning")
+        return if (old.title == fileTitle(c, old.uris[0])) new else new.copy(title = old.title)
     }
 
     fun sorted(l: List<Book>) = l.sortedBy { it.title.lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }
@@ -142,9 +182,17 @@ object Audiobook {
     fun setAutoFetch(c: Context, on: Boolean) = sp(c).edit().putBoolean("autoFetch", on).apply()
 
     /** Hämtar från alla sparade länkar. Returnerar titlarna på nya böcker. Körs på bakgrundstråd. */
-    fun fetchNew(c: Context, progress: (Int) -> Unit): List<String> = links(c).flatMap { url ->
-        val (title, files) = download(c, url, progress)
-        addBooks(c, title, files, skipRemoved = true)
+    fun fetchNew(c: Context, progress: (Int) -> Unit): List<String> {
+        val all = links(c)
+        var err: Exception? = null
+        var ok = 0
+        val new = all.flatMap { url ->
+            try {
+                download(c, url, progress).flatMap { (title, files) -> addBooks(c, title, files, skipRemoved = true, fromLink = true) }.also { ok++ }
+            } catch (e: Exception) { DebugLog.log("Hämtning: ${e.message}"); err = e; emptyList() }   // en död länk ska inte stoppa de andra
+        }
+        if (ok == 0) err?.let { throw it }
+        return new
     }
 
     /**
@@ -159,14 +207,18 @@ object Audiobook {
 
     private val syncing = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    fun onWifi(c: Context): Boolean {
+        val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+    }
+
     private fun syncIfDue(c: Context) {
         val s = sp(c)
         val since = System.currentTimeMillis() - s.getLong("fetchAt", 0)
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val due = if (s.getLong("fetchBytes", 0) < 200_000_000L) since > 3 * 3600_000L else since > 12 * 3600_000L && hour in 2..5
         if (!due) return
-        val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-        if (cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true) return
+        if (!onWifi(c)) return
         s.edit().putLong("fetchAt", System.currentTimeMillis()).apply()
         try { DebugLog.log("Ljudbokssynk, nya: ${fetchNew(c) {}}") } catch (e: Exception) { DebugLog.log("Ljudbokssynk: ${e.message}") }
     }
@@ -208,13 +260,23 @@ object Audiobook {
         editLibrary(c) { l -> l.flatMap { if (it.id == id) parts else listOf(it) } }
     }
 
-    /** Fyller i längder som saknas och delar upp mappar som lades in innan appen kunde skilja på bok och kapitel. */
-    fun upgrade(c: Context) {
+    /**
+     * Fyller i längder som saknas och delar upp mappar som lades in innan appen kunde skilja på bok och kapitel.
+     * Returnerar sant om en klump togs bort, så att mappen behöver hämtas på nytt.
+     */
+    fun upgrade(c: Context): Boolean {
+        // Äldre versioner tog med undermappar och programfiler, och då blev hela den delade mappen en enda bok.
+        val lumps = if (links(c).isEmpty()) emptyList() else library(c).filter { b -> b.uris.size > 1 && b.uris.any { it.scheme == "file" && !BookFiles.isAudio(it.path ?: "") } }
+        if (lumps.isNotEmpty()) {
+            lumps.forEach { DebugLog.log("Ljudbok: tar bort klumpen ${it.title}"); removeBook(c, it.id) }
+            sp(c).edit().remove("fetchAt").remove("fetchBytes").apply()
+        }
         library(c).forEach { ensureDurations(c, it) }
         if (!sp(c).getBoolean("splitDone", false)) {
             library(c).filter { looksSeparate(it.durs) }.forEach { split(c, it.id) }
             sp(c).edit().putBoolean("splitDone", true).apply()
         }
+        return lumps.isNotEmpty()
     }
 
     private fun deleteOwnFiles(b: Book) = b.uris.forEach { u ->
@@ -231,8 +293,10 @@ object Audiobook {
         val name = fileTitle(c, b.uris[0])
         synchronized(libLock) {
             val s = sp(c)
-            s.edit().putStringSet("removed", (s.getStringSet("removed", null) ?: emptySet()) + name)
-                .remove("$id.i").remove("$id.p").remove("$id.done").apply()
+            val e = s.edit()
+            // Gäller bara en bok i en fil. En klump heter som sin första saga, och den ska gå att hämta igen.
+            if (b.uris.size == 1) e.putStringSet("removed", (s.getStringSet("removed", null) ?: emptySet()) + name)
+            e.remove("$id.i").remove("$id.p").remove("$id.done").apply()
             saveLibrary(c, library(c).filter { it.id != id })
         }
         deleteOwnFiles(b)
@@ -316,13 +380,13 @@ object Audiobook {
         return null
     }
 
-    private fun isAudioName(n: String) = n.lowercase().let { l -> listOf(".mp3", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".wav", ".flac").any { l.endsWith(it) } }
+    private fun isAudioName(n: String) = BookFiles.isAudio(n)
 
     /**
      * Hämtar en delad länk (Dropbox m.fl.) till appens egen lagring. En zip (delad mapp) packas upp.
-     * Returnerar (titel, filer). Körs på bakgrundstråd. progress får hämtade MB.
+     * Returnerar (titel, filer) för varje bok eller mapp med böcker. Körs på bakgrundstråd. progress får hämtade MB.
      */
-    fun download(c: Context, url: String, progress: (Int) -> Unit): Pair<String, List<Uri>> {
+    fun download(c: Context, url: String, progress: (Int) -> Unit): List<Pair<String, List<Uri>>> {
         val dir = java.io.File(c.filesDir, "books/" + System.currentTimeMillis()).also { it.mkdirs() }
         try {
             val con = java.net.URL(directUrl(url)).openConnection() as java.net.HttpURLConnection
@@ -343,42 +407,36 @@ object Audiobook {
             val magicZip = got == 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() && head[2].toInt() == 3 && head[3].toInt() == 4
             DebugLog.log("Hämtade $total byte, namn=$name, typ=${con.contentType}, zip-signatur=$magicZip")
             if (!magicZip && got >= 1 && head[0] == '<'.code.toByte()) throw java.io.IOException("Länken gav en webbsida, inte filer")
-            val isZip = magicZip
-            val result = ArrayList<java.io.File>()
-            val title: String
-            if (isZip) {
-                title = cleanTitle(name)
-                // Android 14+ avvisar zip-poster med konstiga sökvägar (t.ex. ".." i filnamn). Vi använder bara filnamnet själva.
-                if (android.os.Build.VERSION.SDK_INT >= 34) try { dalvik.system.ZipPathValidator.clearCallback() } catch (_: Throwable) {}
-                // ZipFile läser filregistret sist i zippen, så det klarar Dropboxs strömmade zippar (ZipInputStream tappar ofta filer där).
-                java.util.zip.ZipFile(tmp).use { z ->
-                    val skipped = ArrayList<String>()
-                    val skipExt = listOf(".jpg", ".jpeg", ".png", ".gif", ".txt", ".pdf", ".doc", ".docx", ".zip", ".json", ".xml", ".html", ".url", ".db", ".ini", ".nomedia")
-                    val en = z.entries()
-                    while (en.hasMoreElements()) {
-                        val e = en.nextElement()
-                        val base = e.name.substringAfterLast('/').substringAfterLast('\\')
-                        val low = base.lowercase()
-                        val keep = !e.isDirectory && base.isNotBlank() && !e.name.startsWith("__MACOSX") && !base.startsWith("._") &&
-                            low != ".ds_store" && (isAudioName(base) || skipExt.none { low.endsWith(it) })
-                        DebugLog.log("Zip: ${e.name} (${e.size}) ${if (keep) "tas med" else "hoppas över"}")
-                        if (keep) {
-                            val f = java.io.File(dir, (result.size + 1).toString().padStart(4, '0') + "_" + base.replace(Regex("[/\\\\:*?\"<>|]"), "_"))
-                            z.getInputStream(e).use { i -> f.outputStream().use { o -> i.copyTo(o) } }
-                            result += f
-                        } else if (!e.isDirectory) skipped += base
-                    }
-                    DebugLog.log("Zip: ${result.size} filer: " + result.joinToString(", ") { it.name.drop(5) } + if (skipped.isNotEmpty()) ". Hoppade över: " + skipped.joinToString(", ") else "")
-                }
-                tmp.delete()
-                if (result.isEmpty()) throw java.io.IOException("Länken innehöll inga ljudfiler")
-            } else {
+            if (!magicZip) {
                 if (!isAudioName(name)) name += ".mp3"
-                val f = java.io.File(dir, name); tmp.renameTo(f); result += f
-                title = cleanTitle(name)
+                val f = java.io.File(dir, name); tmp.renameTo(f)
+                return listOf(cleanTitle(name) to listOf(Uri.fromFile(f)))
             }
-            val sorted = result.sortedBy { it.name.lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }
-            return title to sorted.map { Uri.fromFile(it) }
+            // Android 14+ avvisar zip-poster med konstiga sökvägar (t.ex. ".." i filnamn). Vi använder bara filnamnet själva.
+            if (android.os.Build.VERSION.SDK_INT >= 34) try { dalvik.system.ZipPathValidator.clearCallback() } catch (_: Throwable) {}
+            val out = ArrayList<Pair<String, List<Uri>>>()
+            // ZipFile läser filregistret sist i zippen, så det klarar Dropboxs strömmade zippar (ZipInputStream tappar ofta filer där).
+            java.util.zip.ZipFile(tmp).use { z ->
+                val names = z.entries().toList().filter { !it.isDirectory }.map { it.name }
+                val groups = BookFiles.groups(names)
+                val kept = groups.flatMap { it.second }.toSet()
+                DebugLog.log("Zip: ${kept.size} av ${names.size} filer är ljudböcker. Hoppade över: " + names.filter { it !in kept }.take(30).joinToString(", "))
+                var no = 0
+                groups.forEach { (folder, paths) ->
+                    val files = paths.map { p ->
+                        val base = p.substringAfterLast('/').substringAfterLast('\\')
+                        val f = java.io.File(dir, (++no).toString().padStart(4, '0') + "_" + base.replace(Regex("[/\\\\:*?\"<>|]"), "_"))
+                        z.getInputStream(z.getEntry(p)).use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+                        p to f
+                    }
+                    // Sorteras på sökvägen (utan löpnumret), så att "kap 2" kommer före "kap 10" och "CD 1" före "CD 2".
+                    val sorted = files.sortedBy { it.first.lowercase().replace(Regex("\\d+")) { m -> m.value.padStart(8, '0') } }
+                    out += (folder ?: cleanTitle(name)) to sorted.map { Uri.fromFile(it.second) }
+                }
+            }
+            tmp.delete()
+            if (out.isEmpty()) throw java.io.IOException("Länken innehöll inga ljudfiler")
+            return out
         } catch (e: Exception) {
             dir.deleteRecursively()
             throw e
