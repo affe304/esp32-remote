@@ -1,0 +1,100 @@
+Performing Streamed Install
+Success
+
+OK  knapploggen visar första tryck ['Tillbaka', 'Knapptryck', 'I dag', '04:01', 'Första tryck', '05:30', 'Senaste', '3', 'tryck', '00', '06', '12', '18', '24', 'Dölj trycken', '05:30', 'Knapp 1', 'Ljudbok: senast spelade', '04:02', 'Knapp 2, långt', 'App: Spotify', '04:01', 'Knapp 3', 'Läs upp klockan', 'I går', '06:55', 'Första tryck', '22:10', 'Senaste', '8', 'tryck', '00', '06', '12', '18', '24', 'Under natten: 03:20', 'Visa alla tryck', 'Onsdag 30 december', '07:48', 'Första tryck', '21:40', 'Senaste', '7', 'tryck']
+OK  låst till Saga 2: Saga 3 spelar Saga 3 - Vintern da sjon sjong, Ljudbok, null
+OK  låst till Saga 2: knappen fortsätter Saga 3 Saga 3 - Vintern da sjon sjong, Ljudbok, null('3', 3918, '1.0')
+OK  låst till Saga 2: nästa tryck pausar Saga 3 Saga 3 - Vintern da sjon sjong, Ljudbok, null('2', 22514, '0.0')
+OK  kvar på gamla pp: Saga 3 spelar Saga 3 - Vintern da sjon sjong, Ljudbok, null
+OK  kvar på gamla pp: knappen fortsätter Saga 3 Saga 3 - Vintern da sjon sjong, Ljudbok, null('3', 4002, '1.0')
+OK  kvar på gamla pp: nästa tryck pausar Saga 3 Saga 3 - Vintern da sjon sjong, Ljudbok, null('2', 22380, '0.0')
+OK  sagorna är egna böcker med rätt namn ['Tillbaka', 'Ljudböcker', 'Lägg till bok', 'Biblioteket', 'Saga 2 - Den langa vandringen till fyren', '41 min', 'Spela Saga 2 - Den langa vandringen till fyren', 'Fler val för Saga 2 - Den langa vandringen till fyren', 'Saga 3 - Vintern da sjon sjong', '35 min', 'Spela Saga 3 - Vintern da sjon sjong', 'Fler val för Saga 3 - Vintern da sjon sjong', 'Skärgårdsdeckaren', '4 min · 3 kapitel', 'Spela Skärgårdsdeckaren', 'Fler val för Skärgårdsdeckaren']
+OK  spelar från listan ('3', 50, '1.0')
+OK  hoppar framåt ('3', 108945, '1.0')
+OK  hastighet 1,5 ('3', 117001, '1.5')
+OK  spelar med släckt skärm 
+OK  hörlursknappen pausar ('2', 142991, '0.0')
+OK  minns platsen efter omstart ['Tillbaka', 'Ljudböcker', 'Lägg till bok', 'Fortsätt lyssna', 'Saga 2 - Den langa vandringen till fyren', '39 min kvar', 'Fortsätt spela Saga 2 - Den langa vandringen till fyren', 'Biblioteket', 'Saga 2 - Den langa vandringen till fyren', '39 min kvar', 'Spela Saga 2 - Den langa vandringen till fyren', 'Fler val för Saga 2 - Den langa vandringen till fyren', 'Saga 3 - Vintern da sjon sjong', '35 min', 'Spela Saga 3 - Vintern da sjon sjong', 'Fler val för Saga 3 - Vintern da sjon sjong', 'Skärgårdsdeckaren', '4 min · 3 kapitel', 'Spela Skärgårdsdeckaren', 'Fler val för Skärgårdsdeckaren']
+OK  nästa kapitel ['Till biblioteket', 'Fler val', 'Skärgårdsdeckaren', 'Kapitel 2 av 3 · Kapitel 2', 'Plats i boken', '1:42', '−3:07', 'Föregående kapitel', 'Bakåt 30 sekunder', '30', 'Paus', 'Framåt 30 sekunder', '30', 'Nästa kapitel', '1,5×', 'Hastighet', 'Sovtimer', 'Kapitel']
+OK  kapitlet tar slut av sig själv, nästa börjar ('3', 0, '1.5')['Till biblioteket', 'Fler val', 'Skärgårdsdeckaren', 'Kapitel 3 av 3 · Kapitel 3', 'Plats i boken', '3:20', '−1:29', 'Föregående kapitel', 'Bakåt 30 sekunder', '30', 'Paus', 'Framåt 30 sekunder', '30', 'Nästa kapitel', '1,5×', 'Hastighet', 'Sovtimer', 'Kapitel']
+OK  hopp över kapitelgränsen fortsätter spela ('3', 30000, '1.5')['Till biblioteket', 'Fler val', 'Skärgårdsdeckaren', 'Kapitel 3 av 3 · Kapitel 3', 'Plats i boken', '3:27', '−1:22', 'Föregående kapitel', 'Bakåt 30 sekunder', '30', 'Paus', 'Framåt 30 sekunder', '30', 'Nästa kapitel', '1,5×', 'Hastighet', 'Sovtimer', 'Kapitel']
+01-01 19:24:36.431  1629  2428 W ModernMediaScanner: Failed to apply ContentProviderOperation(type=insert uri=content://media/internal/file values={instance_id=null, compilation=null, disc_number=null, duration=3000, is_ringtone=1, album_artist=null, resolution=null, orientation=null, artist=<unknown>, author=null, height=null, is_drm=0, is_audiobook=0, date_modified=1720722121, writer=null, composer=null, _modifier=3, is_recording=0, datetaken=null, mime_type=audio/ogg, is_notification=0, bitrate=80000, cd_track_number=null, xmp=[], year=null, _data=/product/media/audio/ringtones/Andromeda.ogg, _size=24973, album=ringtones, genre=null, is_alarm=0, title=Andromeda, track=null, width=null, is_music=0, document_id=null, is_podcast=0, capture_framerate=null, num_tracks=1, original_document_id=null, media_type=2} exceptionAllowed)
+01-01 19:24:52.367  1629  2428 W ModernMediaScanner: Failed to apply ContentProviderOperation(type=insert uri=content://media/internal/file values={instance_id=null, compilation=null, disc_number=null, duration=10170, is_ringtone=1, album_artist=null, resolution=null, orientation=null, artist=<unknown>, author=null, height=null, is_drm=0, is_audiobook=0, date_modified=1720722121, writer=null, composer=null, _modifier=3, is_recording=0, datetaken=null, mime_type=audio/ogg, is_notification=0, bitrate=192000, cd_track_number=null, xmp=[], year=null, _data=/product/media/audio/ringtones/Perseus.ogg, _size=236343, album=ringtones, genre=null, is_alarm=0, title=Perseus, track=null, width=null, is_music=0, document_id=null, is_podcast=0, capture_framerate=null, num_tracks=1, original_document_id=null, media_type=2} exceptionAllowed)
+01-01 19:24:52.369  1629  2428 W ModernMediaScanner: Failed to apply ContentProviderOperation(type=insert uri=content://media/internal/file values={instance_id=null, compilation=null, disc_number=null, duration=3498, is_ringtone=1, album_artist=null, resolution=null, orientation=null, artist=<unknown>, author=null, height=null, is_drm=0, is_audiobook=0, date_modified=1720722121, writer=null, composer=null, _modifier=3, is_recording=0, datetaken=null, mime_type=audio/ogg, is_notification=0, bitrate=80000, cd_track_number=null, xmp=[], year=null, _data=/product/media/audio/ringtones/CanisMajor.ogg, _size=31133, album=ringtones, genre=null, is_alarm=0, title=Canis Major, track=null, width=null, is_music=0, document_id=null, is_podcast=0, capture_framerate=null, num_tracks=1, original_document_id=null, media_type=2} exceptionAllowed)
+01-01 19:24:56.632  1629  2428 W ModernMediaScanner: Failed to apply ContentProviderOperation(type=insert uri=content://media/internal/file values={instance_id=null, compilation=null, disc_number=null, duration=1000, is_ringtone=0, album_artist=null, resolution=null, orientation=null, artist=pdx, author=null, height=null, is_drm=0, is_audiobook=0, date_modified=1720722121, writer=null, composer=null, _modifier=3, is_recording=0, datetaken=null, mime_type=audio/ogg, is_notification=1, bitrate=80000, cd_track_number=2dB214a, xmp=[], year=null, _data=/product/media/audio/notifications/arcturus.ogg, _size=7908, album=notifications, genre=null, is_alarm=0, title=Arcturus, track=null, width=null, is_music=0, document_id=null, is_podcast=0, capture_framerate=null, num_tracks=1, original_document_id=null, media_type=2} exceptionAllowed)
+01-01 19:25:23.980   525  1998 W WifiService: Permission violation - getConfiguredNetworks not allowed for uid=10118, packageName=com.google.android.settings.intelligence, reason=java.lang.SecurityException: UID 10118 has no location permission
+01-01 19:31:43.108   525   926 I ActivityTaskManager: START u0 {act=android.intent.action.SEND dat=content://media/... typ=audio/mpeg flg=0x10000001 cmp=se.gbgbatel.fjarrkontroll/.MainActivity (has extras)} with LAUNCH_SINGLE_TOP from uid 2000 (BAL_ALLOW_PERMISSION) result code=3
+
+01-01 19:24:52.367  1629  2428 W ModernMediaScanner: Failed to apply ContentProviderOperation(type=insert uri=content://media/internal/file values={instance_id=null, compilation=null, disc_number=null, duration=10170, is_ringtone=1, album_artist=null, resolution=null, orientation=null, artist=<unknown>, author=null, height=null, is_drm=0, is_audiobook=0, date_modified=1720722121, writer=null, composer=null, _modifier=3, is_recording=0, datetaken=null, mime_type=audio/ogg, is_notification=0, bitrate=192000, cd_track_number=null, xmp=[], year=null, _data=/product/media/audio/ringtones/Perseus.ogg, _size=236343, album=ringtones, genre=null, is_alarm=0, title=Perseus, track=null, width=null, is_music=0, document_id=null, is_podcast=0, capture_framerate=null, num_tracks=1, original_document_id=null, media_type=2} exceptionAllowed)
+01-01 19:24:52.369  1629  2428 W ModernMediaScanner: Failed to apply ContentProviderOperation(type=insert uri=content://media/internal/file values={instance_id=null, compilation=null, disc_number=null, duration=3498, is_ringtone=1, album_artist=null, resolution=null, orientation=null, artist=<unknown>, author=null, height=null, is_drm=0, is_audiobook=0, date_modified=1720722121, writer=null, composer=null, _modifier=3, is_recording=0, datetaken=null, mime_type=audio/ogg, is_notification=0, bitrate=80000, cd_track_number=null, xmp=[], year=null, _data=/product/media/audio/ringtones/CanisMajor.ogg, _size=31133, album=ringtones, genre=null, is_alarm=0, title=Canis Major, track=null, width=null, is_music=0, document_id=null, is_podcast=0, capture_framerate=null, num_tracks=1, original_document_id=null, media_type=2} exceptionAllowed)
+01-01 19:24:56.632  1629  2428 W ModernMediaScanner: Failed to apply ContentProviderOperation(type=insert uri=content://media/internal/file values={instance_id=null, compilation=null, disc_number=null, duration=1000, is_ringtone=0, album_artist=null, resolution=null, orientation=null, artist=pdx, author=null, height=null, is_drm=0, is_audiobook=0, date_modified=1720722121, writer=null, composer=null, _modifier=3, is_recording=0, datetaken=null, mime_type=audio/ogg, is_notification=1, bitrate=80000, cd_track_number=2dB214a, xmp=[], year=null, _data=/product/media/audio/notifications/arcturus.ogg, _size=7908, album=notifications, genre=null, is_alarm=0, title=Arcturus, track=null, width=null, is_music=0, document_id=null, is_podcast=0, capture_framerate=null, num_tracks=1, original_document_id=null, media_type=2} exceptionAllowed)
+01-01 19:25:23.980   525  1998 W WifiService: Permission violation - getConfiguredNetworks not allowed for uid=10118, packageName=com.google.android.settings.intelligence, reason=java.lang.SecurityException: UID 10118 has no location permission
+01-01 19:31:43.108   525   926 I ActivityTaskManager: START u0 {act=android.intent.action.SEND dat=content://media/... typ=audio/mpeg flg=0x10000001 cmp=se.gbgbatel.fjarrkontroll/.MainActivity (has extras)} with LAUNCH_SINGLE_TOP from uid 2000 (BAL_ALLOW_PERMISSION) result code=3
+01-01 19:31:53.921   525  2004 I ActivityTaskManager: START u0 {act=android.intent.action.SEND dat=content://media/... typ=audio/mpeg flg=0x10000001 cmp=se.gbgbatel.fjarrkontroll/.MainActivity (has extras)} with LAUNCH_SINGLE_TOP from uid 2000 (BAL_ALLOW_PERMISSION) result code=3
+
+OK  delad fil hamnar i biblioteket en gång Row: 0 _id=1000000018, _display_name=Saga 4 - Test.mp3
+['Tillbaka', 'Ljudböcker', 'Lägg till bok', 'Biblioteket', 'Saga 2 - Den langa vandringen till fyren', '39 min kvar', 'Spela Saga 2 - Den langa vandringen till fyren', 'Fler val för Saga 2 - Den langa vandringen till fyren', 'Saga 3 - Vintern da sjon sjong', '35 min', 'Spela Saga 3 - Vintern da sjon sjong', 'Fler val för Saga 3 - Vintern da sjon sjong', 'Saga 4 - Test', '1 min', 'Spela Saga 4 - Test', 'Fler val för Saga 4 - Test', 'Skärgårdsdeckaren', '0 min kvar · 3 kapitel', 'Pausa Skärgårdsdeckaren', 'Fler val för Skärgårdsdeckaren', 'Skärgårdsdeckaren', '0 min kvar', 'Paus']
+OK  hämtning pågår ['Tillbaka', 'Ljudböcker', 'Lägg till bok', 'Hämtar … 1 MB', 'Du kan lämna sidan eller släcka skärmen. Hämtningen fortsätter.', 'Biblioteket', 'Saga 2 - Den langa vandringen till fyren', '39 min kvar', 'Spela Saga 2 - Den langa vandringen till fyren', 'Fler val för Saga 2 - Den langa vandringen till fyren', 'Saga 3 - Vintern da sjon sjong', '35 min', 'Spela Saga 3 - Vintern da sjon sjong', 'Fler val för Saga 3 - Vintern da sjon sjong', 'Saga 4 - Test', '1 min', 'Spela Saga 4 - Test', 'Fler val för Saga 4 - Test', 'Skärgårdsdeckaren', 'Klar · 3 kapitel', 'Spela Skärgårdsdeckaren', 'Fler val för Skärgårdsdeckaren']
+OK  läget syns på huvudsidan ['Fjärrkontroll', 'Inte ansluten', 'Ingen fjärrkontroll vald', 'Välj fjärrkontroll', '3 behörigheter saknas', 'Behövs för att fjärren ska fungera fullt ut', 'Ny version av appen', 'Version 111 finns att hämta', 'Ljudböcker', 'Hämtar … 2 MB', 'Knappar', '1', 'Ljudbok: den du lyssnar på', '2', 'Ljudbok: den du lyssnar på', '3', 'Ingenting', '4', 'Ingenting', '5', 'Ingenting']
+OK  avisering när det är klart 
+OK  boken hämtades klart i bakgrunden ['Tillbaka', 'Ljudböcker', 'Lägg till bok', 'Biblioteket', 'Saga 2 - Den langa vandringen till fyren', '39 min kvar', 'Spela Saga 2 - Den langa vandringen till fyren', 'Fler val för Saga 2 - Den langa vandringen till fyren', 'Saga 3 - Vintern da sjon sjong', '35 min', 'Spela Saga 3 - Vintern da sjon sjong', 'Fler val för Saga 3 - Vintern da sjon sjong', 'Saga 4 - Test', '1 min', 'Spela Saga 4 - Test', 'Fler val för Saga 4 - Test', 'Saga 5 - Hamtad', '35 min', 'Spela Saga 5 - Hamtad', 'Fler val för Saga 5 - Hamtad', 'Skärgårdsdeckaren', 'Klar · 3 kapitel', 'Spela Skärgårdsdeckaren', 'Fler val för Skärgårdsdeckaren']
+OK  Saga 2 spelar före borttagning 
+OK  borttagen från listan, slutar spela, filen raderad ['Tillbaka', 'Ljudböcker', 'Lägg till bok', 'Biblioteket', 'Saga 3 - Vintern da sjon sjong', '35 min', 'Spela Saga 3 - Vintern da sjon sjong', 'Fler val för Saga 3 - Vintern da sjon sjong', 'Saga 4 - Test', '1 min', 'Spela Saga 4 - Test', 'Fler val för Saga 4 - Test', 'Saga 5 - Hamtad', '35 min', 'Spela Saga 5 - Hamtad', 'Fler val för Saga 5 - Hamtad', 'Skärgårdsdeckaren', 'Klar · 3 kapitel', 'Spela Skärgårdsdeckaren', 'Fler val för Skärgårdsdeckaren']/data/data/se.gbgbatel.fjarrkontroll/files/books/1/0002_Saga 3 - Vintern da sjon sjong.mp3
+/data/data/se.gbgbatel.fjarrkontroll/files/books/1/0003_Kapitel 1.mp3
+/data/data/se.gbgbatel.fjarrkontroll/files/books/1/0004_Kapitel 2.mp3
+/data/data/se.gbgbatel.fjarrkontroll/files/books/1/0005_Kapitel 3.mp3
+/data/data/se.gbgbatel.fjarrkontroll/files/books/1798831903127/0001_Saga 4 - Test.mp3
+/data/data/se.gbgbatel.fjarrkontroll/files/books/1798831951610/Saga 5 - Hamtad.mp3
+
+OK  borttagen inifrån boken ['Tillbaka', 'Ljudböcker', 'Lägg till bok', 'Biblioteket', 'Saga 4 - Test', '1 min', 'Spela Saga 4 - Test', 'Fler val för Saga 4 - Test', 'Saga 5 - Hamtad', '35 min', 'Spela Saga 5 - Hamtad', 'Fler val för Saga 5 - Hamtad', 'Skärgårdsdeckaren', 'Klar · 3 kapitel', 'Spela Skärgårdsdeckaren', 'Fler val för Skärgårdsdeckaren']/data/data/se.gbgbatel.fjarrkontroll/files/books/1/0003_Kapitel 1.mp3
+/data/data/se.gbgbatel.fjarrkontroll/files/books/1/0004_Kapitel 2.mp3
+/data/data/se.gbgbatel.fjarrkontroll/files/books/1/0005_Kapitel 3.mp3
+/data/data/se.gbgbatel.fjarrkontroll/files/books/1798831903127/0001_Saga 4 - Test.mp3
+/data/data/se.gbgbatel.fjarrkontroll/files/books/1798831951610/Saga 5 - Hamtad.mp3
+
+OK  långtryck visar valen ['Close sheet', 'Drag handle', 'Skärgårdsdeckaren', 'Byt namn', 'Ta bort', 'Raderas från telefonen']
+OK  borttagna är borta efter omstart ['Tillbaka', 'Ljudböcker', 'Lägg till bok', 'Biblioteket', 'Saga 4 - Test', '1 min', 'Spela Saga 4 - Test', 'Fler val för Saga 4 - Test', 'Saga 5 - Hamtad', '35 min', 'Spela Saga 5 - Hamtad', 'Fler val för Saga 5 - Hamtad', 'Skärgårdsdeckaren', 'Klar · 3 kapitel', 'Spela Skärgårdsdeckaren', 'Fler val för Skärgårdsdeckaren']
+OK  ingen krasch 
+--------- beginning of main
+01-01 19:24:26.149  3922  3922 D Fjarrkontroll: Talsyntes klar (motor com.google.android.tts, vald röst standard)
+01-01 19:26:13.931  6777  6777 D Fjarrkontroll: Talsyntes klar (motor com.google.android.tts, vald röst standard)
+01-01 19:26:21.273  6777  6818 D Fjarrkontroll: Ljudbok: fil 1/1 från 0 s
+01-01 19:26:30.450  6979  6979 D Fjarrkontroll: Talsyntes klar (motor com.google.android.tts, vald röst standard)
+01-01 19:26:47.683  6979  7037 D Fjarrkontroll: Ljudbok: fil 1/1 från 3 s
+01-01 19:26:47.721  6979  6979 D Fjarrkontroll: Tal: 'fk' "Saga 3 - Vintern da sjon sjong. Börjar f" -> 0
+01-01 19:26:47.803  6979  7043 D Fjarrkontroll: Tal: start fk
+01-01 19:26:51.202  6979  7004 D Fjarrkontroll: Tal: klart fk
+01-01 19:26:51.210  6979  6979 D Fjarrkontroll: Väntade 3300 ms på att uppläsningen skulle bli klar
+01-01 19:27:10.440  6979  6979 D Fjarrkontroll: Tal: 'fk' "Pausad" -> 0
+01-01 19:27:10.470  6979  7004 D Fjarrkontroll: Tal: start fk
+01-01 19:27:11.403  6979  7340 D Fjarrkontroll: Tal: klart fk
+01-01 19:27:23.176  7393  7393 D Fjarrkontroll: Talsyntes klar (motor com.google.android.tts, vald röst standard)
+01-01 19:27:30.477  7393  7434 D Fjarrkontroll: Ljudbok: fil 1/1 från 0 s
+01-01 19:27:38.338  7525  7525 D Fjarrkontroll: Talsyntes klar (motor com.google.android.tts, vald röst standard)
+01-01 19:27:55.089  7525  7555 D Fjarrkontroll: Ljudbok: fil 1/1 från 4 s
+01-01 19:27:55.270  7525  7525 D Fjarrkontroll: Tal: 'fk' "Saga 3 - Vintern da sjon sjong. Börjar f" -> 0
+01-01 19:27:55.370  7525  7708 D Fjarrkontroll: Tal: start fk
+01-01 19:27:58.765  7525  7708 D Fjarrkontroll: Tal: klart fk
+01-01 19:27:58.896  7525  7525 D Fjarrkontroll: Väntade 3450 ms på att uppläsningen skulle bli klar
+01-01 19:28:17.884  7525  7525 D Fjarrkontroll: Tal: 'fk' "Pausad" -> 0
+01-01 19:28:17.985  7525  7536 D Fjarrkontroll: Tal: start fk
+01-01 19:28:19.058  7525  7827 D Fjarrkontroll: Tal: klart fk
+01-01 19:28:30.438  7872  7872 D Fjarrkontroll: Talsyntes klar (motor com.google.android.tts, vald röst standard)
+01-01 19:28:44.612  8020  8020 D Fjarrkontroll: Talsyntes klar (motor com.google.android.tts, vald röst standard)
+01-01 19:28:59.519  8020  8054 D Fjarrkontroll: Ljudbok: fil 1/1 från 0 s
+01-01 19:29:49.880  8477  8477 D Fjarrkontroll: Talsyntes klar (motor com.google.android.tts, vald röst standard)
+01-01 19:30:06.065  8477  8517 D Fjarrkontroll: Ljudbok: fil 1/3 från 0 s
+01-01 19:30:18.912  8477  8517 D Fjarrkontroll: Ljudbok: fil 2/3 från 0 s
+01-01 19:30:49.490  8477  8477 D Fjarrkontroll: Ljudbok: nästa fil 3/3
+01-01 19:30:49.531  8477  8477 D Fjarrkontroll: Ljudbok: fil 3/3 från 0 s
+01-01 19:31:17.152  8477  8517 D Fjarrkontroll: Ljudbok: fil 2/3 från 0 s
+01-01 19:31:27.826  8477  8477 D Fjarrkontroll: Ljudbok: nästa fil 3/3
+01-01 19:31:27.856  8477  8477 D Fjarrkontroll: Ljudbok: fil 3/3 från 0 s
+01-01 19:32:28.813  8477  8477 D Fjarrkontroll: Ljudbok: slut
+01-01 19:33:31.644  8477  9048 D Fjarrkontroll: Hämtade 8400370 byte, namn=Saga 5 - Hamtad.mp3, typ=null, zip-signatur=false
+01-01 19:34:17.377  8477  9049 D Fjarrkontroll: Ljudbok: fil 1/1 från 142 s
+01-01 19:34:33.634  8477  9049 D Fjarrkontroll: Ljudbok borttagen: Saga 2 - Den langa vandringen till fyren
+01-01 19:34:51.968  8477  9049 D Fjarrkontroll: Ljudbok borttagen: Saga 3 - Vintern da sjon sjong
+01-01 19:35:05.396  9882  9882 D Fjarrkontroll: Talsyntes klar (motor com.google.android.tts, vald röst standard)
+
+RESULTAT: allt OK
